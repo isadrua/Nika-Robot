@@ -1,0 +1,3 @@
+# Carpeta de repositorios mecanicos
+
+En esta carpeta van los STLs, Archivos CAD, etc...
