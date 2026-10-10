@@ -14,7 +14,7 @@ DEPURAR = False
 AREA_MINIMA = 300
 FRANJAS = 8
 ZONA_INICIO = 0.4
-DISTANCIA_CM = 50
+DISTANCIA_CM = 100
 FRAMES_PARA_ARRANCAR = 15   # frames seguidos con carril antes de avanzar
 FRAMES_PARA_PARAR = 10      # frames seguidos sin carril para frenar
 
