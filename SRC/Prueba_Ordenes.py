@@ -60,7 +60,7 @@ ESPERA_LIBRE_S = 1.0       # segundos extra con el camino libre antes de reanuda
 FAMILIAS_ACTIVAS = ["AprilTag 36h11", "ArUco 6x6"]   # deja solo la tuya si lo sabes
 FRAMES_CONFIRMAR_TAG = 4   # frames seguidos para creerle a un tag
 TAG_MIN_PX = 25            # ignora tags mas pequenos que esto (falsos)
-PARAR_A_CM = 15            # distancia a la que debe quedar de la base (cm)
+PARAR_A_CM = 5            # distancia a la que debe quedar de la base (cm)
 TAG_PX_A_PARAR = 70        # tamano (px) del tag de la META cuando Nika esta a PARAR_A_CM  <-- CALIBRAR
 VELOCIDAD_APROXIMACION = 40  # velocidad maxima mientras ve el tag de la meta (para frenar con precision)
 ACEPTAR_NUEVAS_ORDENES = False  # False = con una orden activa, ignora las demas ordenes hasta llegar
