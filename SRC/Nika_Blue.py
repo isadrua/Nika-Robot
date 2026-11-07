@@ -20,6 +20,10 @@ DEPURAR = False            # True = muestra solo los pixeles rojos y azules
 AREA_MINIMA = 300          # ignora manchas de color mas pequenas que esto
 FRANJAS = 10               # franjas horizontales para medir el carril
 ZONA_INICIO = 0.30         # ignora el 30% de arriba de la imagen
+COMPENSAR_CENTRO = False    # True = mide el desvio en el CENTRO FISICO del robot (no en lo que ve la camara)
+CENTRO_A_FRENTE_CM = 13   # distancia del centro fisico del robot a su frente (cm)  <-- MEDIR
+ANCHO_CARRIL_CM = 33       # distancia entre la linea roja y la azul = ancho de tu carril (cm)  <-- MEDIR
+FRANJAS_AJUSTE = 4         # cuantas franjas cercanas usa para proyectar el carril hacia el centro del robot
 ANCHO_MIN_PX = 40          # separacion minima entre roja y azul para creer que son las dos lineas
 MIN_PX_UNA_LINEA = 120     # pixeles minimos para seguir el carril con UNA sola linea
 
@@ -44,9 +48,10 @@ MAX_NAVEGACION_S = 600     # seguridad: maximo de segundos por recorrido
 
 # --- Obstaculos: distancia estimada con la perspectiva del suelo ---
 # Dos medidas de TU robot: (fila de la imagen donde toca el suelo un objeto, distancia en cm).
-# Pon una caja a 30 cm y otra a 10 cm, mira en que fila de la imagen (0 arriba, 480 abajo)
+# Pon una caja a 30 cm y otra a 15 cm, mira en que fila de la imagen (0 arriba, 480 abajo)
 # queda su base, y escribe aqui esos dos pares. Estos valores son aproximados.
-CAL_DIST = ((240, 30.0), (384, 10.0))
+# Para BAJAR la linea de 15 cm sube el segundo numero de la fila (337); para SUBIRLA, bajalo.
+CAL_DIST = ((240, 30.0), (337, 15.0))
 OBST_VER_CM = 40           # desde que distancia empieza a mirar (solo para mostrar la distancia)
 OBST_STOP_CM = 15          # FRENA si un obstaculo esta a esta distancia o menos
 OBST_UMBRAL = 40           # diferencia de color (Lab) para decir "esto no es suelo"
@@ -236,7 +241,7 @@ def bucle_telemetria():
 cam = Picamera2()
 cam.configure(cam.create_preview_configuration(
     main={"format": "RGB888", "size": (640, 480)},
-    transform=Transform(hflip=1, vflip=1)))
+    transform=Transform(hflip=0, vflip=0)))
 cam.start()
 
 ROJO_1 = (np.array([0, 120, 70]), np.array([10, 255, 255]))
@@ -317,6 +322,32 @@ def semi_estimada(i):
     return None
 
 
+def error_en_centro(centros, ancho, y_inicio, alto_franja):
+    """El desvio que mide la camara es el de un punto ADELANTE del robot. Aqui se pasa cada
+    franja a centimetros del suelo (la separacion roja-azul da la escala), se traza la recta
+    del centro del carril y se mira donde pasa por el CENTRO FISICO del robot.
+    Devuelve el desvio en 'pixeles equivalentes' (igual que antes) o None si no se puede."""
+    puntos = []
+    escala_cerca = None
+    for c, ym in centros[-FRANJAS_AJUSTE:]:
+        i = min(FRANJAS - 1, max(0, (ym - y_inicio) // alto_franja))
+        ref = semi_estimada(i)
+        if ref is None or abs(ref) < 5:
+            continue
+        escala = (ANCHO_CARRIL_CM / 2.0) / abs(ref)          # cm por pixel en esa franja
+        x_cm = (c - ancho / 2.0) * escala                    # lado: + = carril a la derecha
+        d_cm = fila_a_cm(ym) + CENTRO_A_FRENTE_CM            # distancia desde el CENTRO del robot
+        puntos.append((d_cm, x_cm))
+        escala_cerca = escala                                # la ultima es la franja mas cercana
+    if len(puntos) < 2 or max(d for d, _ in puntos) - min(d for d, _ in puntos) < 3:
+        return None
+    ds = np.array([d for d, _ in puntos])
+    xs = np.array([x for _, x in puntos])
+    pendiente, x_en_centro = np.polyfit(ds, xs, 1)           # x = pendiente * d + x_en_centro
+    x_en_centro = max(-ANCHO_CARRIL_CM, min(ANCHO_CARRIL_CM, float(x_en_centro)))
+    return x_en_centro / escala_cerca
+
+
 def analizar_carril(rojo, azul, ancho, alto):
     """Busca el centro del carril franja por franja:
        - se ven las dos lineas  -> el centro es el punto medio (y se aprende la separacion)
@@ -355,7 +386,7 @@ def analizar_carril(rojo, azul, ancho, alto):
             n[tipo] += 1
 
     res = {"valido": len(centros) >= 2, "centros": centros, "izq": izq, "der": der,
-           "tipos": tipos, "lineas": "ninguna", "error": 0.0, "rumbo": 0.0}
+           "tipos": tipos, "lineas": "ninguna", "error": 0.0, "error_camara": 0.0, "rumbo": 0.0}
     if not res["valido"]:
         return res
     if n["ambas"] >= n["roja"] + n["azul"]:
@@ -366,6 +397,11 @@ def analizar_carril(rojo, azul, ancho, alto):
         res["lineas"] = "solo azul"
     cercanos = centros[-3:]                                   # las franjas mas cercanas al robot
     res["error"] = sum(c for c, _ in cercanos) / len(cercanos) - ancho / 2.0
+    res["error_camara"] = res["error"]                         # lo que ve la camara (punto adelante)
+    if COMPENSAR_CENTRO:
+        e_centro = error_en_centro(centros, ancho, y_inicio, alto_franja)
+        if e_centro is not None:
+            res["error"] = e_centro                            # desvio en el centro fisico del robot
     if len(centros) >= 3:                                     # curva = cuanto se corre el carril hacia un lado
         xs = np.array([c for c, _ in centros], dtype=float)
         ys = np.array([y for _, y in centros], dtype=float)
@@ -423,8 +459,9 @@ def procesar(frame, calibrar_suelo=False):
         cv2.polylines(frame, [np.array(car["centros"], np.int32)], False, C_AZUL, 3)
         for (cx, cy), tipo in zip(car["centros"], car["tipos"]):
             cv2.circle(frame, (int(cx), int(cy)), 5, C_AZUL if tipo == "ambas" else C_MAGENTA, -1)
-        cv2.putText(frame, "Carril (" + car["lineas"] + "): desvio " + str(int(car["error"])) +
-                    " px, curva " + str(int(car["rumbo"])), (10, 30), fuente, 0.55, C_VERDE, 2)
+        cv2.putText(frame, "Carril (" + car["lineas"] + "): desvio centro " + str(int(car["error"])) +
+                    " px (camara " + str(int(car["error_camara"])) + "), curva " + str(int(car["rumbo"])),
+                    (10, 30), fuente, 0.55, C_VERDE, 2)
         # el corredor sigue al carril, tambien en las curvas, y baja hasta el borde de la imagen
         cerca_izq, cerca_der = car["izq"][-1], car["der"][-1]
         pts = car["izq"] + [(cerca_izq[0], alto), (cerca_der[0], alto)] + car["der"][::-1]
