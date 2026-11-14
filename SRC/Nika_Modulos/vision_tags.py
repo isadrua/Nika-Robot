@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 from config import (TAGS, FAMILIAS_ACTIVAS, TAG_MIN_PX, PARAR_A_CM, TAG_PX_A_PARAR, META_VENTANA,
-                    FUENTE, C_VERDE, C_NARANJA, C_AZUL, C_GRIS, C_CELESTE, C_AMARILLO, px_x, px_y)
+                    FUENTE, C_VERDE, C_NARANJA, C_AZUL, C_GRIS, C_CELESTE, C_AMARILLO)
 from memoria import mem
 
 _familias = {
@@ -31,8 +31,8 @@ def tag_a_cm(tamano):
 def detectar_tags(gris, escala=1.0):
     """Devuelve una lista de (id, puntos_de_las_4_esquinas, tamano_px) solo con tags validos.
     'gris' puede ser mas grande que la imagen de analisis: 'escala' = ancho_gris / ancho_de_analisis.
-    Puntos y tamano se devuelven en pixeles de la imagen de analisis (800 x 600).
-    Los umbrales de config.py tambien usan esa resolucion."""
+    Puntos y tamano se devuelven ya en unidades de la imagen de analisis (640 de ancho), asi que
+    TAG_MIN_PX y TAG_PX_A_PARAR valen igual con cualquier resolucion."""
     encontrados = []
     for det in detectores.values():
         esquinas, ids, _ = det.detectMarkers(gris)
@@ -62,7 +62,7 @@ def dibujar_tags(frame, encontrados):
             grosor = 5
             texto += "  META  ~" + str(int(tag_a_cm(tamano))) + " cm"
         cv2.polylines(frame, [p.reshape(-1, 1, 2)], True, color, grosor)
-        cv2.putText(frame, texto, (int(p[0][0]), max(int(p[0][1]) - px_y(10), px_y(20))),
+        cv2.putText(frame, texto, (int(p[0][0]), max(int(p[0][1]) - 10, 20)),
                     FUENTE, 0.7, color, 2)
     return frame
 
@@ -82,9 +82,9 @@ def dibujar_estado_meta(frame):
                  " frames | ultimo tam " + str(int(vistas[-1]) if vistas else 0) + " px | mayor " +
                  str(int(mem.ultimo_tam_meta)) + " (frena en " + str(int(TAG_PX_A_PARAR)) + ")")
         color = C_CELESTE
-    cv2.putText(frame, texto, (px_x(10), px_y(105)), FUENTE, 0.5, color, 2)
+    cv2.putText(frame, texto, (10, 105), FUENTE, 0.5, color, 2)
     if mem.t13 is not None:
         t13 = {"armado": "ARMADO: giro a la izquierda al llegar", "girando": "GIRANDO a la izquierda",
                "hecho": "ya resuelto"}[mem.t13]
-        cv2.putText(frame, "Tag 13: " + t13, (px_x(10), px_y(130)), FUENTE, 0.5, C_AMARILLO, 2)
+        cv2.putText(frame, "Tag 13: " + t13, (10, 130), FUENTE, 0.5, C_AMARILLO, 2)
     return frame

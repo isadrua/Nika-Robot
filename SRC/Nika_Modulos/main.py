@@ -30,19 +30,11 @@ def bucle_principal():
     while True:
         t0 = time.perf_counter()
         # 1) Ver
-        try:
-            frame = camara.capturar()
-            t1 = time.perf_counter()
-            calibrar = mem.pedir_calibracion
-            mem.pedir_calibracion = False
-            frame, info = vision.procesar(frame, calibrar)
-        except Exception as e:
-            # Un fallo de captura/procesamiento no debe dejar el ultimo mando activo.
-            print("Error de camara/vision:", e)
-            comunicacion.parar_esp32()
-            mem.estado = "DETENIDO: error de camara/vision"
-            mem.ultima_accion = "revisar camara/vision y reiniciar programa"
-            return
+        frame = camara.capturar()
+        t1 = time.perf_counter()
+        calibrar = mem.pedir_calibracion
+        mem.pedir_calibracion = False
+        frame, info = vision.procesar(frame, calibrar)
         t2 = time.perf_counter()
 
         # 2) Interpretar lo visto

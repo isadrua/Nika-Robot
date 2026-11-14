@@ -12,16 +12,16 @@ import numpy as np
 
 from config import (OBST_VER_CM, OBST_STOP_CM, OBST_UMBRAL, OBST_FRACCION, OBST_FILA_MIN_PX,
                     OBST_FRAMES, OBST_LIBRE_FRAMES, AUTO_RECALIBRAR_SUELO, AUTO_SUELO_CADA_S,
-                    AUTO_SUELO_ALFA, AUTO_SUELO_MAX_MALO, AUTO_SUELO_MAX_SALTO, KERNEL, FUENTE, C_ROJO, C_VERDE, C_NARANJA, C_GRIS, px_x, px_y, area_px)
+                    AUTO_SUELO_ALFA, AUTO_SUELO_MAX_MALO, AUTO_SUELO_MAX_SALTO, KERNEL, FUENTE, C_ROJO, C_VERDE, C_NARANJA, C_GRIS)
 from memoria import mem
 from camara import fila_a_cm, cm_a_fila
 
 
 def _zona_de_vigilancia(alto):
     """Filas de la imagen que se vigilan: desde y_ver hasta y_fin, con la linea de frenado y_stop."""
-    y_fin = alto - px_y(6)
-    y_ver = max(0, min(cm_a_fila(OBST_VER_CM), y_fin - px_y(40)))
-    y_stop = max(y_ver + px_y(10), min(cm_a_fila(OBST_STOP_CM), y_fin - px_y(10)))
+    y_fin = alto - 6
+    y_ver = max(0, min(cm_a_fila(OBST_VER_CM), y_fin - 40))
+    y_stop = max(y_ver + 10, min(cm_a_fila(OBST_STOP_CM), y_fin - 10))
     return y_ver, y_stop, y_fin
 
 
@@ -36,16 +36,16 @@ def evaluar(frame, corredor, excluir, calibrar_suelo=False):
     obst_frac, obst_cm, obst_eval = 0.0, None, False
     banda = (corredor[y_ver:y_fin, :] > 0) & (excluir[y_ver:y_fin, :] == 0)
     n_banda = int(np.count_nonzero(banda))
-    if calibrar_suelo and n_banda > area_px(400):
+    if calibrar_suelo and n_banda > 400:
         mem.ref_suelo = np.median(lab_banda[banda], axis=0).astype(np.float32)
-    if mem.ref_suelo is not None and n_banda > area_px(400):
+    if mem.ref_suelo is not None and n_banda > 400:
         diferencia = np.linalg.norm(lab_banda - mem.ref_suelo, axis=2)
         malo = ((diferencia > OBST_UMBRAL) & banda).astype(np.uint8) * 255
         malo = cv2.morphologyEx(malo, cv2.MORPH_OPEN, KERNEL)
         k0 = y_stop - y_ver                                  # desde aqui hacia abajo = franja de peligro
         v_stop = int(np.count_nonzero(banda[k0:, :]))
         m_stop = int(np.count_nonzero(malo[k0:, :]))
-        obst_frac = (m_stop / v_stop) if v_stop > area_px(200) else 0.0
+        obst_frac = (m_stop / v_stop) if v_stop > 200 else 0.0
         filas = np.where(np.count_nonzero(malo, axis=1) >= OBST_FILA_MIN_PX)[0]
         if len(filas):
             obst_cm = round(fila_a_cm(y_ver + int(filas.max())), 1)   # base del obstaculo = su punto mas cercano
@@ -101,7 +101,7 @@ def dibujar_obstaculos(frame, info, y_stop):
     """Linea naranja de frenado y el texto de estado del camino."""
     ancho = frame.shape[1]
     cv2.line(frame, (0, y_stop), (ancho, y_stop), C_NARANJA, 1)
-    cv2.putText(frame, "frena a " + str(int(OBST_STOP_CM)) + " cm", (ancho - px_x(150), y_stop - px_y(6)), FUENTE, 0.5, C_NARANJA, 1)
+    cv2.putText(frame, "frena a " + str(int(OBST_STOP_CM)) + " cm", (ancho - 150, y_stop - 6), FUENTE, 0.5, C_NARANJA, 1)
     if mem.ref_suelo is None:
         color_t, texto_t = C_GRIS, "Suelo sin calibrar"
     elif mem.obstaculo:
@@ -110,5 +110,5 @@ def dibujar_obstaculos(frame, info, y_stop):
         color_t, texto_t = C_NARANJA, "obstaculo a ~" + str(int(info["obst_cm"])) + " cm"
     else:
         color_t, texto_t = C_VERDE, "camino libre (%d%%)" % int(info["obst_frac"] * 100)
-    cv2.putText(frame, texto_t, (px_x(10), px_y(55)), FUENTE, 0.6, color_t, 2)
+    cv2.putText(frame, texto_t, (10, 55), FUENTE, 0.6, color_t, 2)
     return frame

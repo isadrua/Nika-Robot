@@ -69,7 +69,7 @@ def actualizar_modo_curva(info):
         mem.curva_frames = 0
     if not mem.modo_curva and mem.curva_frames >= CURVA_FRAMES_ENTRAR:
         mem.modo_curva = True
-        print("Curva a la", "derecha" if mem.curva_dir > 0 else "izquierda", ": modo curva")
+        print("Curva a la", "derecha" if mem.curva_dir > 0 else "izquierda", ": ignoro la linea azul")
     elif mem.modo_curva and mem.recta_frames >= CURVA_FRAMES_SALIR:
         mem.modo_curva = False
         print("Fin de la curva: vuelvo a guiarme por las dos lineas")

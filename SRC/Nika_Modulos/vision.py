@@ -11,7 +11,7 @@ No hace calculos propios: recibe un frame, le pide el trabajo a los modulos de v
 """
 import cv2
 
-from config import KERNEL, FUENTE, C_VERDE, TAMANO_IMAGEN, px_x
+from config import KERNEL, FUENTE, C_VERDE, TAMANO_IMAGEN, RESCATE_SIN_COMPUERTA
 import vision_carril
 import vision_tags
 import vision_obstaculos
@@ -21,12 +21,10 @@ from memoria import mem
 def procesar(captura, calibrar_suelo=False):
     """Analiza el frame y devuelve (frame_dibujado, info).
     'captura' viene a TAMANO_CAPTURA (puede ser grande). Para lineas y obstaculos se reduce a
-    TAMANO_IMAGEN (800x600); los tags se buscan en la captura y sus medidas se
-    expresan tambien en pixeles de analisis. Se conserva la relacion de aspecto."""
+    TAMANO_IMAGEN (640x480, donde estan calibrados todos los ajustes); los tags se buscan en la
+    imagen grande (se ven desde mas lejos) y sus medidas se pasan a unidades de 640x480."""
     ancho_a, alto_a = TAMANO_IMAGEN
     escala = captura.shape[1] / float(ancho_a)
-    if abs(captura.shape[0] / float(alto_a) - escala) > 0.01:
-        raise ValueError("La captura debe conservar la relacion 4:3 de la calibracion")
     if captura.shape[1] != ancho_a or captura.shape[0] != alto_a:
         frame = cv2.resize(captura, (ancho_a, alto_a), interpolation=cv2.INTER_AREA)
     else:
@@ -36,33 +34,30 @@ def procesar(captura, calibrar_suelo=False):
     # ---------- 1) ANALISIS (sobre la imagen limpia, sin dibujos) ----------
     gris_tags = cv2.cvtColor(captura, cv2.COLOR_BGR2GRAY)
     seg = vision_carril.segmentar(frame)
+    rojo_sin, azul_sin = seg["rojo"].copy(), seg["azul"].copy()     # por si hay que reintentar sin compuerta
+    seg = vision_carril.aplicar_compuerta(seg, vision_carril.crear_compuerta(ancho, alto))   # ignora lo de fuera de la pista
     rojo, azul = seg["rojo"], seg["azul"]
-    # La compuerta temporal se aplica a candidatos completos en el selector.
-    # No cortar componentes ni repetir analisis que modifiquen dos veces la memoria.
+
     car = vision_carril.analizar_carril(rojo, azul, ancho, alto)
+    if RESCATE_SIN_COMPUERTA and not car["valido"] and seg["compuerta"] is not None:
+        # La compuerta se comio las lineas (la pista se movio mas de lo esperado): reintenta en este
+        # mismo frame con todo lo que se ve, en vez de quedar ciega varios frames.
+        car_r = vision_carril.analizar_carril(rojo_sin, azul_sin, ancho, alto)
+        if car_r["valido"]:
+            car, rojo, azul = car_r, rojo_sin, azul_sin
+            seg["rojo"], seg["azul"], seg["fuera"], seg["compuerta"] = rojo_sin, azul_sin, None, None
     vision_carril.actualizar_compuerta(car)
-    elegidas = car["mascaras_lineas"]
-    seg["fuera"] = cv2.bitwise_and(cv2.bitwise_or(rojo, azul),
-                                cv2.bitwise_not(cv2.bitwise_or(elegidas["rojo"], elegidas["azul"])))
-    seg["rojo"], seg["azul"] = elegidas["rojo"], elegidas["azul"]
-    compuerta = vision_carril.crear_compuerta(ancho, alto)
-    if compuerta is not None:
-        seg["compuerta"] = cv2.bitwise_or(compuerta["roja"], compuerta["azul"])
     info = {"carril": car["valido"], "lineas": car["lineas"], "error": car["error"], "rumbo": car["rumbo"],
-            "tags": {}, "obst_frac": 0.0, "obst_cm": None, "obst_eval": False,
-            "confianza_carril": car["confianza"], "motivo_carril": car["motivo"]}
+            "tags": {}, "obst_frac": 0.0, "obst_cm": None, "obst_eval": False}
     corredor = vision_carril.crear_corredor(car, ancho, alto)
 
     tags = vision_tags.detectar_tags(gris_tags, escala)
-    # Excluir solo las cintas elegidas: un objeto rojo/azul dentro del camino
-    # sigue siendo visible para el detector de obstaculos.
-    excluir = cv2.dilate(cv2.bitwise_or(elegidas["rojo"], elegidas["azul"]), KERNEL, iterations=2)
+    excluir = cv2.dilate(cv2.bitwise_or(rojo, azul), KERNEL, iterations=2)   # zonas que no cuentan como "no suelo"
     for id_tag, puntos, tamano in tags:
         info["tags"][id_tag] = tamano
         cv2.fillPoly(excluir, [puntos.reshape(-1, 1, 2)], 255)
 
-    obst_frac, obst_cm, obst_eval, y_stop = vision_obstaculos.evaluar(
-        frame, corredor, excluir, calibrar_suelo and car["valido"])
+    obst_frac, obst_cm, obst_eval, y_stop = vision_obstaculos.evaluar(frame, corredor, excluir, calibrar_suelo)
     info["obst_frac"], info["obst_cm"], info["obst_eval"] = obst_frac, obst_cm, obst_eval
 
     # ---------- 2) DIBUJO sobre el video ----------
@@ -73,5 +68,5 @@ def procesar(captura, calibrar_suelo=False):
     frame = vision_obstaculos.dibujar_obstaculos(frame, info, y_stop)
     if mem.estado.startswith("TERMINADO"):
         cv2.rectangle(frame, (0, 0), (ancho - 1, alto - 1), C_VERDE, 8)
-        cv2.putText(frame, "LLEGUE A LA BASE", (ancho // 2 - px_x(190), alto // 2), FUENTE, 1.2, C_VERDE, 3)
+        cv2.putText(frame, "LLEGUE A LA BASE", (ancho // 2 - 190, alto // 2), FUENTE, 1.2, C_VERDE, 3)
     return frame, info

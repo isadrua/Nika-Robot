@@ -73,16 +73,13 @@ class Memoria:
         self.t_perdido_curva = None     # desde cuando no ve lineas estando en una curva
         # Carril: separacion roja-azul aprendida por franja
         self.semi = [None] * FRANJAS
+        self.semi_rechazos = [0] * FRANJAS   # frames seguidos en que la medida de esa franja no cuadro con la aprendida
         # Filtro de agentes externos: donde estaban las lineas en el frame anterior y que tan anchas son
+        self.prev_xr = [None] * FRANJAS      # x de la linea roja por franja (frame anterior)
+        self.prev_xa = [None] * FRANJAS      # x de la linea azul por franja (frame anterior)
+        self.prev_perdido = 0                # frames seguidos sin carril
         self.w_rojo = [None] * FRANJAS       # ancho tipico (px) de la linea roja por franja
         self.w_azul = [None] * FRANJAS       # ancho tipico (px) de la linea azul por franja
-        # Trayectoria estructural: solo se aprende tras una confirmacion completa.
-        self.carril_modelo = None
-        self.carril_pendiente = None
-        self.carril_confirmaciones = 0
-        self.carril_perdido = 0
-        self.carril_sin_par = 0
-        self.carril_contexto = "normal"
         # Carril del frame anterior (zona donde se espera la pista; ignora lo de afuera)
         self.compuerta = None
         self.compuerta_perdido = 0

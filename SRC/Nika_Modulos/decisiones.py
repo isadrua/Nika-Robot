@@ -17,10 +17,10 @@ import time
 from config import (TAGS, ORDEN_A_ESTACION, ACEPTAR_NUEVAS_ORDENES, FRAMES_CONFIRMAR_TAG, FRAMES_PARA_ARRANCAR,
                     FALLOS_COMUNICACION, ESPERA_LIBRE_S, BUSQUEDA_MAX_S, BUSQUEDA_FASE1_S,
                     VELOCIDAD_BUSQUEDA, VELOCIDAD_AUTO, VELOCIDAD_APROXIMACION, FRAMES_PERDIDO,
-                    TAG_PX_A_PARAR, FRAMES_TAG_PERDIDO, META_VENTANA, META_MIN_VISTAS,
+                    CURVA_PERDIDA_S, TAG_PX_A_PARAR, FRAMES_TAG_PERDIDO, META_VENTANA, META_MIN_VISTAS,
                     META_PERDIDA_RATIO, TAG_INDICACION, TAG13_IZQUIERDA_ESTACIONES, TAG13_PX_GIRAR,
                     TAG13_PERDIDA_RATIO, TAG13_AVANCE, TAG13_GIRO, TAG13_GIRO_MIN_S, TAG13_GIRO_MAX_S,
-                    TAG13_FRAMES_OK, TAG13_ERROR_OK_PX, CURVA_SALIR_PX)
+                    TAG13_FRAMES_OK, TAG13_ERROR_OK_PX)
 from memoria import mem
 from vision_tags import tag_a_cm
 import movimiento
@@ -295,7 +295,7 @@ def decidir(info, confirmados):
                 lat = int(lat * k)
                 giro = int(giro * k)
             movimiento.enviar_continuo(av, lat, giro, ahora)
-            if abs(info["rumbo"]) >= CURVA_SALIR_PX:
+            if abs(info["rumbo"]) >= 15:
                 mem.ultima_curva = 1 if info["rumbo"] > 0 else -1
             if abs(giro) >= 5:
                 mem.ultima_accion = "sigo la curva a la " + ("derecha" if giro > 0 else "izquierda")
@@ -308,14 +308,15 @@ def decidir(info, confirmados):
             if info["lineas"] != "ambas":
                 mem.ultima_accion += " (" + info["lineas"] + ")"
             if mem.modo_curva:
-                mem.ultima_accion += " [curva]"
+                mem.ultima_accion += " [curva: ignoro azul]"
         else:
-            # Sin evidencia fiable no se repite un mando que pueda seguir desviando.
-            # La busqueda empieza tras varios frames, pero el avance se frena ya.
-            movimiento.frenar()
-            mem.lat_f = 0.0
-            mem.giro_f = 0.0
-            mem.t_perdido_curva = None
+            if mem.modo_curva and CURVA_PERDIDA_S > 0:
+                if mem.t_perdido_curva is None:
+                    mem.t_perdido_curva = ahora
+                if ahora - mem.t_perdido_curva <= CURVA_PERDIDA_S:
+                    movimiento.enviar_continuo(*mem.ultimo_cmd, ahora)      # sigue la curva aunque no vea las lineas
+                    mem.ultima_accion = "curva sin ver lineas: sigo girando"
+                    return
             mem.perdido_frames += 1
             if mem.perdido_frames > FRAMES_PERDIDO:
                 movimiento.frenar()
@@ -323,5 +324,5 @@ def decidir(info, confirmados):
                 mem.t_busqueda = ahora
                 mem.ultima_accion = "perdi el carril: busco"
             else:
-                mem.ultima_accion = "carril sin confirmar: freno"
+                movimiento.enviar_continuo(*mem.ultimo_cmd, ahora)   # sigue igual un instante
         return

@@ -7,7 +7,10 @@ camara.py  -  LA CAMARA Y SU GEOMETRIA
 """
 import time
 
-from config import TAMANO_CAPTURA, CAL_DIST, BLOQUEAR_EXPOSICION, px_y
+from picamera2 import Picamera2
+from libcamera import Transform
+
+from config import TAMANO_CAPTURA, CAL_DIST, BLOQUEAR_EXPOSICION
 
 cam = None
 
@@ -15,18 +18,10 @@ cam = None
 def iniciar():
     """Enciende la camara. Se llama una sola vez desde main.py."""
     global cam
-    # Las dependencias de Raspberry solo se cargan al iniciar la camara.
-    from picamera2 import Picamera2
-    from libcamera import Transform
-
     cam = Picamera2()
     cam.configure(cam.create_preview_configuration(
         main={"format": "RGB888", "size": TAMANO_CAPTURA},
         transform=Transform(hflip=0, vflip=0)))
-    configuracion = cam.camera_configuration()
-    real = tuple(configuracion["main"]["size"])
-    if real != TAMANO_CAPTURA:
-        raise RuntimeError("La camara negocio %s; se esperaba %s" % (real, TAMANO_CAPTURA))
     cam.start()
     try:   # avisa que modo del sensor eligio la camara (si cambia, cambia el campo de vision)
         print("Camara: captura", TAMANO_CAPTURA, "| sensor", cam.camera_configuration().get("sensor"))
@@ -72,7 +67,7 @@ K_DIST = _d1 * (_y1 - HORIZ_Y)                      # distancia = K_DIST / (fila
 
 
 def fila_a_cm(fila):
-    if fila <= HORIZ_Y + max(px_y(1), 1):
+    if fila <= HORIZ_Y + 1:
         return 999.0
     return K_DIST / (fila - HORIZ_Y)
 
