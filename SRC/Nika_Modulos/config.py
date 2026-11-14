@@ -63,7 +63,7 @@ CURVA_ENTRAR_PX = 30       # si la curva (rumbo) pasa de esto, es una curva
 CURVA_SALIR_PX = 15        # si la curva baja de esto, ya es recta
 CURVA_FRAMES_ENTRAR = 3    # frames seguidos para entrar en modo curva
 CURVA_FRAMES_SALIR = 8     # frames seguidos de recta para salir del modo curva
-ABRIR_CURVA_PX = 45        # cuanto se abre la curva hacia afuera (px). 0 = no se abre. Era 30. En una curva a la IZQUIERDA 'afuera' es hacia la ROJA; en una a la derecha, hacia la azul
+ABRIR_CURVA_PX = 35        # cuanto se abre la curva hacia afuera (px). 0 = no se abre. Era 45 (se acercaba demasiado a la roja). En una curva a la IZQUIERDA 'afuera' es hacia la ROJA; en una a la derecha, hacia la azul
 CURVA_SESGO_ROJA_PX = 0    # empuje EXTRA hacia la linea roja en cualquier curva (px). Util si quieres ir pegado a la roja tambien en curvas a la derecha. Negativo = se aleja de la roja
 CURVA_PERDIDA_S = 1.2      # si pierde las lineas en una curva, sigue girando este tiempo antes de buscar
 COMPENSAR_CENTRO = False    # True = mide el desvio en el CENTRO FISICO del robot (no en lo que ve la camara)
