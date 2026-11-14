@@ -1,0 +1,1061 @@
+--- v4/main.py
++++ v5/main.py
+@@ -30,11 +30,19 @@
+     while True:
+         t0 = time.perf_counter()
+         # 1) Ver
+-        frame = camara.capturar()
+-        t1 = time.perf_counter()
+-        calibrar = mem.pedir_calibracion
+-        mem.pedir_calibracion = False
+-        frame, info = vision.procesar(frame, calibrar)
++        try:
++            frame = camara.capturar()
++            t1 = time.perf_counter()
++            calibrar = mem.pedir_calibracion
++            mem.pedir_calibracion = False
++            frame, info = vision.procesar(frame, calibrar)
++        except Exception as e:
++            # Un fallo de captura/procesamiento no debe dejar el ultimo mando activo.
++            print("Error de camara/vision:", e)
++            comunicacion.parar_esp32()
++            mem.estado = "DETENIDO: error de camara/vision"
++            mem.ultima_accion = "revisar camara/vision y reiniciar programa"
++            return
+         t2 = time.perf_counter()
+ 
+         # 2) Interpretar lo visto
+--- v4/memoria.py
++++ v5/memoria.py
+@@ -73,13 +73,16 @@
+         self.t_perdido_curva = None     # desde cuando no ve lineas estando en una curva
+         # Carril: separacion roja-azul aprendida por franja
+         self.semi = [None] * FRANJAS
+-        self.semi_rechazos = [0] * FRANJAS   # frames seguidos en que la medida de esa franja no cuadro con la aprendida
+         # Filtro de agentes externos: donde estaban las lineas en el frame anterior y que tan anchas son
+-        self.prev_xr = [None] * FRANJAS      # x de la linea roja por franja (frame anterior)
+-        self.prev_xa = [None] * FRANJAS      # x de la linea azul por franja (frame anterior)
+-        self.prev_perdido = 0                # frames seguidos sin carril
+         self.w_rojo = [None] * FRANJAS       # ancho tipico (px) de la linea roja por franja
+         self.w_azul = [None] * FRANJAS       # ancho tipico (px) de la linea azul por franja
++        # Trayectoria estructural: solo se aprende tras una confirmacion completa.
++        self.carril_modelo = None
++        self.carril_pendiente = None
++        self.carril_confirmaciones = 0
++        self.carril_perdido = 0
++        self.carril_sin_par = 0
++        self.carril_contexto = "normal"
+         # Carril del frame anterior (zona donde se espera la pista; ignora lo de afuera)
+         self.compuerta = None
+         self.compuerta_perdido = 0
+--- v4/config.py
++++ v5/config.py
+@@ -1,7 +1,7 @@
+ """
+ config.py  -  TODOS LOS AJUSTES Y CONSTANTES DE NIKA
+ =====================================================
+-Aqui NO hay logica, solo numeros y tablas. Si quieres cambiar como se comporta Nika
++Aqui se centralizan numeros, tablas y conversiones de resolucion. Si quieres cambiar Nika
+ (velocidades, sensibilidad, distancias...) casi siempre solo tienes que tocar ESTE archivo.
+ Los demas modulos hacen:   import config   (o   from config import ...)
+ """
+@@ -9,42 +9,83 @@
+ import numpy as np
+ 
+ # =====================================================================
++#  GEOMETRIA DE IMAGEN (captura y analisis reales a 800 x 600)
++# =====================================================================
++# Los valores historicos se conservan como referencia para no alterar la respuesta
++# fisica al aumentar la resolucion. Longitudes x1.25, superficies x1.5625 y
++# ganancias por pixel /1.25. Los centimetros, porcentajes y segundos no se escalan.
++TAMANO_REFERENCIA = (640, 480)
++TAMANO_CAPTURA = (800, 600)
++TAMANO_IMAGEN = (800, 600)
++ESCALA_X = TAMANO_IMAGEN[0] / float(TAMANO_REFERENCIA[0])
++ESCALA_Y = TAMANO_IMAGEN[1] / float(TAMANO_REFERENCIA[1])
++ESCALA_AREA = ESCALA_X * ESCALA_Y
++
++
++def px_x(valor):
++    """Longitud horizontal historica -> pixeles de analisis."""
++    return int(round(valor * ESCALA_X))
++
++
++def px_y(valor):
++    """Longitud vertical historica -> pixeles de analisis."""
++    return int(round(valor * ESCALA_Y))
++
++
++def area_px(valor):
++    """Cuenta de pixeles historica -> superficie de analisis."""
++    return int(round(valor * ESCALA_AREA))
++
++
++def kernel_impar(lado):
++    """Pincel de morfologia proporcional a la imagen y con centro definido."""
++    ancho = max(1, px_x(lado))
++    alto = max(1, px_y(lado))
++    return np.ones((alto + (alto % 2 == 0), ancho + (ancho % 2 == 0)), np.uint8)
++
++
++# =====================================================================
+ #  AJUSTES (los puedes cambiar)
+ # =====================================================================
+ # --- Vision del carril ---
+ DEPURAR = False            # True = muestra solo los pixeles rojos y azules
+-AREA_MINIMA = 300          # ignora manchas de color mas pequenas que esto
++AREA_MINIMA = area_px(300)          # ignora manchas de color mas pequenas que esto
+ FILTRAR_BLOQUES = False     # True = ignora lo que sea un BLOQUE grueso de color (robot azul, cajas, etc.). Las lineas de la pista son delgadas
+-GROSOR_MAX_PX = 40         # ancho maximo (px) que puede tener una linea de la pista. Mas grueso que esto = no es linea, se ignora
+-AREA_MIN_ANALISIS = 0    # borra manchas rojas/azules mas pequenas que esto (px) antes de analizar el carril. 0 = no borrar
+-LARGO_MIN_PX = 0          # una linea de la pista es LARGA: manchas rojas/azules con menos de este largo (px) se ignoran. 0 = no revisar
+-FILTRAR_FUERA_DE_PISTA = False  # True = el azul solo se acepta cerca de donde estaba la linea azul, y el rojo cerca de donde estaba la roja (frame anterior)
++GROSOR_MAX_PX = px_x(40)         # ancho maximo (px) que puede tener una linea de la pista. Mas grueso que esto = no es linea, se ignora
++AREA_MIN_ANALISIS = area_px(0)    # borra manchas rojas/azules mas pequenas que esto (px) antes de analizar el carril. 0 = no borrar
++LARGO_MIN_PX = px_y(0)          # una linea de la pista es LARGA: manchas rojas/azules con menos de este largo (px) se ignoran. 0 = no revisar
++FILTRAR_FUERA_DE_PISTA = True  # muestra bandas de diagnostico; la validacion estructural siempre esta activa
+ COMPUERTA_MARGEN_REL = 0.35    # cuanto se deja pasar a cada lado de CADA linea, como fraccion del ancho del carril (menos = mas estricto). Era 0.20: con pocos FPS o al corregir, la pista se mueve mas que eso entre frames y la compuerta la borraba
+-COMPUERTA_MARGEN_MIN_PX = 25   # margen minimo (px) a cada lado de cada linea
++COMPUERTA_MARGEN_MIN_PX = px_x(25)   # margen minimo (px) a cada lado de cada linea
+ COMPUERTA_MARGEN_CURVA = 1.6   # en modo curva el margen se multiplica por esto (la pista se mueve mas entre frames y la franja esperada no sigue la curva)
+-COMPUERTA_DENTRO_MIN = 0.45    # una mancha solo se acepta si al menos esta fraccion de ella cae dentro de la franja de su linea (si solo asoma un poco, es un objeto pegado y se borra completa)
+-RESCATE_SIN_COMPUERTA = True   # True = si con la compuerta no se ve el carril, se reintenta EN EL MISMO FRAME sin compuerta (en vez de quedar ciego varios frames)
+-SEMI_RECHAZOS_REAPRENDER = 12  # si la separacion roja-azul medida es 'rara' tantos frames seguidos en una franja, se olvida la aprendida y se reaprende (evita quedar atrapado con un valor malo)
+-SEPARACION_TOL = 0       # si la distancia azul-roja difiere de la aprendida en mas de esta fraccion, una de las dos NO es de la pista y esa franja se salta. 0 = no revisar
+ COMPUERTA_FRAMES_PERDIDO = 2   # si pierde el carril tantos frames seguidos, olvida la zona y vuelve a buscar en toda la imagen. DEBE ser MENOR que FRAMES_PERDIDO: si no, Nika se rinde (BUSCANDO) en el mismo frame en que la compuerta se abre
+ FRANJAS = 10               # franjas horizontales para medir el carril
+ ZONA_INICIO = 0.30         # ignora el 30% de arriba de la imagen
+ ROJA_A_LA_DERECHA = True   # True = la roja de MI carril esta a la derecha de la azul (la roja del otro carril se ignora)
+-ROJA_MARGEN_IZQ_PX = 60    # sin ver la azul, solo cuenta la roja que esta a la derecha de (centro de la imagen - esto)
+ 
+ # --- Filtro de AGENTES EXTERNOS (medias rojas, zapatos azules... fuera de la pista) ---
+ # No borra pixeles: en cada franja separa lo rojo y lo azul en GRUPOS y elige cuales son las lineas
+ # de MI carril (la azul con la roja inmediatamente a su derecha, a la separacion aprendida).
+-# Lo que queda fuera de ese par (o pegado hacia afuera) se ignora. Si el filtro deja a Nika sin
+-# carril, se reintenta en el mismo frame a la manera antigua, asi que nunca ve menos que antes.
+-FILTRO_AGENTES = True      # False = como la version antigua (promedia TODO lo rojo y TODO lo azul)
+-FILTRO_FALLBACK = True     # True = si con el filtro no hay carril, reintenta sin el en el mismo frame
+-CLUSTER_GAP_PX = 4         # columnas vacias que separan dos grupos de color distintos
++# Lo que queda fuera de ese par (o pegado hacia afuera) se ignora. Una deteccion
++# ambigua no se acepta relajando el filtro: se frena hasta confirmar un carril.
++CLUSTER_GAP_PX = px_x(4)         # columnas vacias que separan dos grupos de color distintos
+ ANCHO_LINEA_TOL = 2.0      # un grupo mas ancho que esto x el ancho aprendido de la linea = linea + objeto pegado (se usa solo el borde de la linea)
+-SEP_PAR_TOL = 0.6          # el par azul-roja debe tener la separacion aprendida (+-esta fraccion); si no, no son las dos lineas
+ SEP_PAR_TOL_PEGADO = 0.12  # igual, pero cuando uno de los dos grupos es anormalmente ancho (objeto pegado o suelto): mucho mas estricto
+-SALTO_MAX_PX = 90          # con una sola linea visible, se queda con el grupo mas cercano al frame anterior (max. este salto)
++SALTO_MAX_PX = px_x(90)    # salto temporal maximo de CADA borde (tambien con dos lineas)
+ PRIOR_FRAMES_MAX = 8       # frames sin carril antes de olvidar donde estaban las lineas
++
++# Evidencia estructural del carril: continuidad, perspectiva y confirmacion temporal.
++CARRIL_MIN_FRANJAS = 5
++CARRIL_MIN_PARES_INICIO = 4
++CARRIL_CONFIRMAR_FRAMES = 3
++CARRIL_COBERTURA_MIN = 0.6
++CARRIL_ANCHO_LINEA_MAX_REL = 0.20
++CARRIL_SEP_TOL = 0.30
++CARRIL_PERSPECTIVA_TOL = 0.40
++CARRIL_SALTO_FRANJA_PX = px_x(70)
++CARRIL_CURVATURA_PX = px_x(32)
++CARRIL_AMBIGUEDAD = 0.18
++CARRIL_MAX_CANDIDATOS = 48  # si hay demasiadas parejas plausibles, frenar por ambiguedad
+ 
+ # --- Suelo: re-aprendizaje automatico (evita tener que pulsar 'Calibrar suelo' a mano) ---
+ # Mientras navega y el camino esta claramente libre, el color de referencia del suelo se va
+@@ -58,34 +99,32 @@
+ BLOQUEAR_EXPOSICION = False  # True = al arrancar fija exposicion y balance de blancos (el color no cambia de una curva a otra)
+ 
+ # --- Curvas ---
+-IGNORAR_AZUL_EN_CURVA = True   # en una curva ignora la linea azul (interna) y se guia solo por la roja
+-CURVA_ENTRAR_PX = 30       # si la curva (rumbo) pasa de esto, es una curva
+-CURVA_SALIR_PX = 15        # si la curva baja de esto, ya es recta
++CURVA_ENTRAR_PX = px_x(30)       # si la curva (rumbo) pasa de esto, es una curva
++CURVA_SALIR_PX = px_x(15)        # si la curva baja de esto, ya es recta
+ CURVA_FRAMES_ENTRAR = 3    # frames seguidos para entrar en modo curva
+ CURVA_FRAMES_SALIR = 8     # frames seguidos de recta para salir del modo curva
+-ABRIR_CURVA_PX = 45        # cuanto se abre la curva hacia afuera (px). 0 = no se abre. Era 30. En una curva a la IZQUIERDA 'afuera' es hacia la ROJA; en una a la derecha, hacia la azul
+-CURVA_SESGO_ROJA_PX = 0    # empuje EXTRA hacia la linea roja en cualquier curva (px). Util si quieres ir pegado a la roja tambien en curvas a la derecha. Negativo = se aleja de la roja
+-CURVA_PERDIDA_S = 1.2      # si pierde las lineas en una curva, sigue girando este tiempo antes de buscar
++ABRIR_CURVA_PX = px_x(45)        # cuanto se abre la curva hacia afuera (px). 0 = no se abre. Era 30. En una curva a la IZQUIERDA 'afuera' es hacia la ROJA; en una a la derecha, hacia la azul
++CURVA_SESGO_ROJA_PX = px_x(0)    # empuje EXTRA hacia la linea roja en cualquier curva (px). Util si quieres ir pegado a la roja tambien en curvas a la derecha. Negativo = se aleja de la roja
+ COMPENSAR_CENTRO = False    # True = mide el desvio en el CENTRO FISICO del robot (no en lo que ve la camara)
+ CENTRO_A_FRENTE_CM = 12    # distancia del centro fisico del robot a su frente (cm)  <-- MEDIR
+ ANCHO_CARRIL_CM = 33       # distancia entre la linea roja y la azul = ancho de tu carril (cm)  <-- MEDIR
+ FRANJAS_AJUSTE = 4         # cuantas franjas cercanas usa para proyectar el carril hacia el centro del robot
+-ANCHO_MIN_PX = 40          # separacion minima entre roja y azul para creer que son las dos lineas
+-MIN_PX_UNA_LINEA = 120     # pixeles minimos para seguir el carril con UNA sola linea
++ANCHO_MIN_PX = px_x(40)          # separacion minima entre roja y azul para creer que son las dos lineas
++MIN_PX_UNA_LINEA = area_px(120)  # masa minima de una cinta sola dentro de cada franja
+ 
+ # --- Navegacion automatica CONTINUA (porcentajes de la velocidad calibrada) ---
+ VELOCIDAD_AUTO = 70        # velocidad de avance en recta (0-100)
+ VELOCIDAD_CURVA_MIN = 40   # velocidad minima en curvas cerradas
+-K_CURVA = 0.25             # % de velocidad que se quita por cada pixel de curva (rumbo)
+-GANANCIA_LATERAL = 0.5     # % de desplazamiento lateral por cada pixel de desvio
++K_CURVA = 0.25 / ESCALA_X             # % de velocidad que se quita por cada pixel de curva (rumbo)
++GANANCIA_LATERAL = 0.5 / ESCALA_X     # % de desplazamiento lateral por cada pixel de desvio
+ LATERAL_MAX = 40           # maximo desplazamiento lateral (%)
+-GANANCIA_GIRO = 0.30       # % de giro por cada pixel de curva (rumbo). 0 = no sigue curvas girando
++GANANCIA_GIRO = 0.30 / ESCALA_X       # % de giro por cada pixel de curva (rumbo). 0 = no sigue curvas girando
+ GIRO_MAX = 40              # maximo giro (%)
+-ZONA_MUERTA_PX = 20        # si el desvio es menor que esto, no corrige el desplazamiento
+-ZONA_MUERTA_RUMBO_PX = 12  # si la curva es menor que esto, no gira
++ZONA_MUERTA_PX = px_x(20)        # si el desvio es menor que esto, no corrige el desplazamiento
++ZONA_MUERTA_RUMBO_PX = px_x(12)  # si la curva es menor que esto, no gira
+ SUAVIZADO = 0.6            # 0 a 1: que tan rapido sigue los cambios (menor = mas suave)
+ PERIODO_CMD_S = 0.06       # cada cuanto se manda una orden continua a la ESP32
+-FRAMES_PERDIDO = 6         # frames sin carril antes de frenar y buscar
++FRAMES_PERDIDO = 6         # frames sin carril antes de buscar; el freno es inmediato
+ VELOCIDAD_BUSQUEDA = 40    # velocidad del giro cuando busca el carril
+ BUSQUEDA_FASE1_S = 2.0     # segundos girando hacia el primer lado
+ BUSQUEDA_MAX_S = 6.0       # segundos de busqueda antes de rendirse
+@@ -93,15 +132,17 @@
+ 
+ # --- Obstaculos: distancia estimada con la perspectiva del suelo ---
+ # Dos medidas de TU robot: (fila de la imagen donde toca el suelo un objeto, distancia en cm).
+-# Pon una caja a 30 cm y otra a 15 cm, mira en que fila de la imagen (0 arriba, 480 abajo)
++# Pon una caja a 30 cm y otra a 15 cm, mira en que fila de la imagen (0 arriba, 600 abajo)
+ # queda su base, y escribe aqui esos dos pares. Estos valores son aproximados.
+-# Para BAJAR la linea de 15 cm sube el segundo numero de la fila (337); para SUBIRLA, bajalo.
+-CAL_DIST = ((240, 30.0), (337, 15.0))
++# Equivalentes de las medidas originales, ya expresados a 800x600.
++# Sustituye estas filas DIRECTAMENTE por las que midas en la imagen nueva.
++# Si cambia campo de vision o inclinacion, es necesario repetir esas medidas.
++CAL_DIST = ((300.0, 30.0), (421.25, 15.0))
+ OBST_VER_CM = 40           # desde que distancia empieza a mirar (solo para mostrar la distancia)
+ OBST_STOP_CM = 15          # FRENA si un obstaculo esta a esta distancia o menos
+ OBST_UMBRAL = 40           # diferencia de color (Lab) para decir "esto no es suelo"
+ OBST_FRACCION = 0.12       # fraccion de la franja de peligro ocupada por algo que no es suelo
+-OBST_FILA_MIN_PX = 12      # pixeles que debe tener una fila para contarla como obstaculo
++OBST_FILA_MIN_PX = px_x(12)      # pixeles que debe tener una fila para contarla como obstaculo
+ OBST_FRAMES = 3            # frames seguidos para confirmar un obstaculo
+ OBST_LIBRE_FRAMES = 8      # frames seguidos sin obstaculo para darlo por retirado
+ ESPERA_LIBRE_S = 1.0       # segundos extra con el camino libre antes de reanudar
+@@ -109,9 +150,9 @@
+ # --- Marcadores (tags) ---
+ FAMILIAS_ACTIVAS = ["AprilTag 36h11", "ArUco 6x6"]   # deja solo la tuya si lo sabes
+ FRAMES_CONFIRMAR_TAG = 4   # frames seguidos para creerle a un tag
+-TAG_MIN_PX = 25            # ignora tags mas pequenos que esto (falsos)
++TAG_MIN_PX = px_x(25)            # ignora tags mas pequenos que esto (falsos)
+ PARAR_A_CM = 5             # distancia a la que debe quedar de la base (cm)
+-TAG_PX_A_PARAR = 70        # tamano (px) del tag de la META cuando Nika esta a PARAR_A_CM  <-- CALIBRAR
++TAG_PX_A_PARAR = 70 * ESCALA_X        # tamano (px) del tag de la META cuando Nika esta a PARAR_A_CM  <-- CALIBRAR
+ VELOCIDAD_APROXIMACION = 40  # velocidad maxima mientras ve el tag de la meta (para frenar con precision)
+ ACEPTAR_NUEVAS_ORDENES = False  # False = con una orden activa, ignora las demas ordenes hasta llegar
+ FRAMES_TAG_PERDIDO = 5     # si el tag de la meta desaparece estando muy cerca, cuenta como llegada tras estos frames
+@@ -128,14 +169,14 @@
+ # izquierda (aunque pierda el carril un momento). Si la orden es cualquier otra, sigue derecho.
+ TAG_INDICACION = 13
+ TAG13_IZQUIERDA_ESTACIONES = (4, 5)  # estaciones (descarga 3 y 4) para las que el 13 manda girar a la izquierda
+-TAG13_PX_GIRAR = 0         # tamano (px) del tag 13 al que EMPIEZA el giro (lo ves en el video como 'tam xx px'). 0 = gira apenas lo confirma  <-- CALIBRAR
++TAG13_PX_GIRAR = 0 * ESCALA_X         # tamano (px) del tag 13 al que EMPIEZA el giro (lo ves en el video como 'tam xx px'). 0 = gira apenas lo confirma  <-- CALIBRAR
+ TAG13_PERDIDA_RATIO = 0.5  # si el tag 13 desaparece (sale de la imagen) habiendo llegado a esta fraccion de TAG13_PX_GIRAR, gira igual
+ TAG13_AVANCE = 40          # velocidad mientras gira (0 = gira en el lugar; con avance, TAG13_GIRO no debe pasar de AVANCE-5)
+ TAG13_GIRO = 35            # fuerza del giro a la izquierda (%)
+ TAG13_GIRO_MIN_S = 1.0     # el giro dura AL MENOS esto, ignorando el carril (evita volver a enganchar el carril viejo)  <-- CALIBRAR
+ TAG13_GIRO_MAX_S = 4.0     # si en este tiempo no encuentra el carril, deja de girar a ciegas y pasa a buscarlo (primero a la izquierda)
+ TAG13_FRAMES_OK = 5        # frames seguidos viendo un carril centrado para dar el giro por terminado
+-TAG13_ERROR_OK_PX = 120    # el carril nuevo cuenta si su desvio es menor que esto (px)
++TAG13_ERROR_OK_PX = px_x(120)    # el carril nuevo cuenta si su desvio es menor que esto (px)
+ 
+ # --- Final de carrera (sensor de carga) ---
+ PIN_FINAL_CARRERA = 18     # GPIO18 = pin fisico 12 (el otro terminal va a GND)
+@@ -184,8 +225,6 @@
+ # =====================================================================
+ #  Camara, colores de la pista y herramientas de dibujo
+ # =====================================================================
+-TAMANO_CAPTURA = (640, 480)  # (ancho, alto) con que la camara CAPTURA. Mas grande = ve tags mas lejos. Prueba (640, 480), (960, 720), (1280, 960)
+-TAMANO_IMAGEN = (640, 480)   # tamano con que se ANALIZAN las lineas y obstaculos. NO lo cambies: todos los ajustes en px estan calibrados para 640x480
+ I2C_BUS = 1                  # /dev/i2c-1 en la Raspberry
+ PUERTO_WEB = 8000            # la pagina de Nika se abre en  http://IP_DE_LA_RASPBERRY:8000
+ 
+@@ -194,7 +233,7 @@
+ ROJO_2 = (np.array([170, 120, 70]), np.array([180, 255, 255]))
+ AZUL_CLARO = (np.array([92, 110, 90]), np.array([112, 255, 255]))   # azul claro fuerte (H de 92 a 112)
+ 
+-KERNEL = np.ones((5, 5), np.uint8)       # "pincel" 5x5 para limpiar ruido en las mascaras
++KERNEL = kernel_impar(5)               # pincel 7x7 equivalente al 5x5 historico
+ FUENTE = cv2.FONT_HERSHEY_SIMPLEX        # letra para escribir textos sobre el video
+ C_MAGENTA = (255, 0, 255)
+ C_AMARILLO = (0, 255, 255)
+--- v4/decisiones.py
++++ v5/decisiones.py
+@@ -17,10 +17,10 @@
+ from config import (TAGS, ORDEN_A_ESTACION, ACEPTAR_NUEVAS_ORDENES, FRAMES_CONFIRMAR_TAG, FRAMES_PARA_ARRANCAR,
+                     FALLOS_COMUNICACION, ESPERA_LIBRE_S, BUSQUEDA_MAX_S, BUSQUEDA_FASE1_S,
+                     VELOCIDAD_BUSQUEDA, VELOCIDAD_AUTO, VELOCIDAD_APROXIMACION, FRAMES_PERDIDO,
+-                    CURVA_PERDIDA_S, TAG_PX_A_PARAR, FRAMES_TAG_PERDIDO, META_VENTANA, META_MIN_VISTAS,
++                    TAG_PX_A_PARAR, FRAMES_TAG_PERDIDO, META_VENTANA, META_MIN_VISTAS,
+                     META_PERDIDA_RATIO, TAG_INDICACION, TAG13_IZQUIERDA_ESTACIONES, TAG13_PX_GIRAR,
+                     TAG13_PERDIDA_RATIO, TAG13_AVANCE, TAG13_GIRO, TAG13_GIRO_MIN_S, TAG13_GIRO_MAX_S,
+-                    TAG13_FRAMES_OK, TAG13_ERROR_OK_PX)
++                    TAG13_FRAMES_OK, TAG13_ERROR_OK_PX, CURVA_SALIR_PX)
+ from memoria import mem
+ from vision_tags import tag_a_cm
+ import movimiento
+@@ -295,7 +295,7 @@
+                 lat = int(lat * k)
+                 giro = int(giro * k)
+             movimiento.enviar_continuo(av, lat, giro, ahora)
+-            if abs(info["rumbo"]) >= 15:
++            if abs(info["rumbo"]) >= CURVA_SALIR_PX:
+                 mem.ultima_curva = 1 if info["rumbo"] > 0 else -1
+             if abs(giro) >= 5:
+                 mem.ultima_accion = "sigo la curva a la " + ("derecha" if giro > 0 else "izquierda")
+@@ -308,15 +308,14 @@
+             if info["lineas"] != "ambas":
+                 mem.ultima_accion += " (" + info["lineas"] + ")"
+             if mem.modo_curva:
+-                mem.ultima_accion += " [curva: ignoro azul]"
++                mem.ultima_accion += " [curva]"
+         else:
+-            if mem.modo_curva and CURVA_PERDIDA_S > 0:
+-                if mem.t_perdido_curva is None:
+-                    mem.t_perdido_curva = ahora
+-                if ahora - mem.t_perdido_curva <= CURVA_PERDIDA_S:
+-                    movimiento.enviar_continuo(*mem.ultimo_cmd, ahora)      # sigue la curva aunque no vea las lineas
+-                    mem.ultima_accion = "curva sin ver lineas: sigo girando"
+-                    return
++            # Sin evidencia fiable no se repite un mando que pueda seguir desviando.
++            # La busqueda empieza tras varios frames, pero el avance se frena ya.
++            movimiento.frenar()
++            mem.lat_f = 0.0
++            mem.giro_f = 0.0
++            mem.t_perdido_curva = None
+             mem.perdido_frames += 1
+             if mem.perdido_frames > FRAMES_PERDIDO:
+                 movimiento.frenar()
+@@ -324,5 +323,5 @@
+                 mem.t_busqueda = ahora
+                 mem.ultima_accion = "perdi el carril: busco"
+             else:
+-                movimiento.enviar_continuo(*mem.ultimo_cmd, ahora)   # sigue igual un instante
+-        return
++                mem.ultima_accion = "carril sin confirmar: freno"
++        return
+--- v4/vision_tags.py
++++ v5/vision_tags.py
+@@ -8,7 +8,7 @@
+ import numpy as np
+ 
+ from config import (TAGS, FAMILIAS_ACTIVAS, TAG_MIN_PX, PARAR_A_CM, TAG_PX_A_PARAR, META_VENTANA,
+-                    FUENTE, C_VERDE, C_NARANJA, C_AZUL, C_GRIS, C_CELESTE, C_AMARILLO)
++                    FUENTE, C_VERDE, C_NARANJA, C_AZUL, C_GRIS, C_CELESTE, C_AMARILLO, px_x, px_y)
+ from memoria import mem
+ 
+ _familias = {
+@@ -31,8 +31,8 @@
+ def detectar_tags(gris, escala=1.0):
+     """Devuelve una lista de (id, puntos_de_las_4_esquinas, tamano_px) solo con tags validos.
+     'gris' puede ser mas grande que la imagen de analisis: 'escala' = ancho_gris / ancho_de_analisis.
+-    Puntos y tamano se devuelven ya en unidades de la imagen de analisis (640 de ancho), asi que
+-    TAG_MIN_PX y TAG_PX_A_PARAR valen igual con cualquier resolucion."""
++    Puntos y tamano se devuelven en pixeles de la imagen de analisis (800 x 600).
++    Los umbrales de config.py tambien usan esa resolucion."""
+     encontrados = []
+     for det in detectores.values():
+         esquinas, ids, _ = det.detectMarkers(gris)
+@@ -62,7 +62,7 @@
+             grosor = 5
+             texto += "  META  ~" + str(int(tag_a_cm(tamano))) + " cm"
+         cv2.polylines(frame, [p.reshape(-1, 1, 2)], True, color, grosor)
+-        cv2.putText(frame, texto, (int(p[0][0]), max(int(p[0][1]) - 10, 20)),
++        cv2.putText(frame, texto, (int(p[0][0]), max(int(p[0][1]) - px_y(10), px_y(20))),
+                     FUENTE, 0.7, color, 2)
+     return frame
+ 
+@@ -82,9 +82,9 @@
+                  " frames | ultimo tam " + str(int(vistas[-1]) if vistas else 0) + " px | mayor " +
+                  str(int(mem.ultimo_tam_meta)) + " (frena en " + str(int(TAG_PX_A_PARAR)) + ")")
+         color = C_CELESTE
+-    cv2.putText(frame, texto, (10, 105), FUENTE, 0.5, color, 2)
++    cv2.putText(frame, texto, (px_x(10), px_y(105)), FUENTE, 0.5, color, 2)
+     if mem.t13 is not None:
+         t13 = {"armado": "ARMADO: giro a la izquierda al llegar", "girando": "GIRANDO a la izquierda",
+                "hecho": "ya resuelto"}[mem.t13]
+-        cv2.putText(frame, "Tag 13: " + t13, (10, 130), FUENTE, 0.5, C_AMARILLO, 2)
++        cv2.putText(frame, "Tag 13: " + t13, (px_x(10), px_y(130)), FUENTE, 0.5, C_AMARILLO, 2)
+     return frame
+--- v4/movimiento.py
++++ v5/movimiento.py
+@@ -69,7 +69,7 @@
+         mem.curva_frames = 0
+     if not mem.modo_curva and mem.curva_frames >= CURVA_FRAMES_ENTRAR:
+         mem.modo_curva = True
+-        print("Curva a la", "derecha" if mem.curva_dir > 0 else "izquierda", ": ignoro la linea azul")
++        print("Curva a la", "derecha" if mem.curva_dir > 0 else "izquierda", ": modo curva")
+     elif mem.modo_curva and mem.recta_frames >= CURVA_FRAMES_SALIR:
+         mem.modo_curva = False
+         print("Fin de la curva: vuelvo a guiarme por las dos lineas")
+--- v4/vision.py
++++ v5/vision.py
+@@ -11,7 +11,7 @@
+ """
+ import cv2
+ 
+-from config import KERNEL, FUENTE, C_VERDE, TAMANO_IMAGEN, RESCATE_SIN_COMPUERTA
++from config import KERNEL, FUENTE, C_VERDE, TAMANO_IMAGEN, px_x
+ import vision_carril
+ import vision_tags
+ import vision_obstaculos
+@@ -21,10 +21,12 @@
+ def procesar(captura, calibrar_suelo=False):
+     """Analiza el frame y devuelve (frame_dibujado, info).
+     'captura' viene a TAMANO_CAPTURA (puede ser grande). Para lineas y obstaculos se reduce a
+-    TAMANO_IMAGEN (640x480, donde estan calibrados todos los ajustes); los tags se buscan en la
+-    imagen grande (se ven desde mas lejos) y sus medidas se pasan a unidades de 640x480."""
++    TAMANO_IMAGEN (800x600); los tags se buscan en la captura y sus medidas se
++    expresan tambien en pixeles de analisis. Se conserva la relacion de aspecto."""
+     ancho_a, alto_a = TAMANO_IMAGEN
+     escala = captura.shape[1] / float(ancho_a)
++    if abs(captura.shape[0] / float(alto_a) - escala) > 0.01:
++        raise ValueError("La captura debe conservar la relacion 4:3 de la calibracion")
+     if captura.shape[1] != ancho_a or captura.shape[0] != alto_a:
+         frame = cv2.resize(captura, (ancho_a, alto_a), interpolation=cv2.INTER_AREA)
+     else:
+@@ -34,30 +36,33 @@
+     # ---------- 1) ANALISIS (sobre la imagen limpia, sin dibujos) ----------
+     gris_tags = cv2.cvtColor(captura, cv2.COLOR_BGR2GRAY)
+     seg = vision_carril.segmentar(frame)
+-    rojo_sin, azul_sin = seg["rojo"].copy(), seg["azul"].copy()     # por si hay que reintentar sin compuerta
+-    seg = vision_carril.aplicar_compuerta(seg, vision_carril.crear_compuerta(ancho, alto))   # ignora lo de fuera de la pista
+     rojo, azul = seg["rojo"], seg["azul"]
+-
++    # La compuerta temporal se aplica a candidatos completos en el selector.
++    # No cortar componentes ni repetir analisis que modifiquen dos veces la memoria.
+     car = vision_carril.analizar_carril(rojo, azul, ancho, alto)
+-    if RESCATE_SIN_COMPUERTA and not car["valido"] and seg["compuerta"] is not None:
+-        # La compuerta se comio las lineas (la pista se movio mas de lo esperado): reintenta en este
+-        # mismo frame con todo lo que se ve, en vez de quedar ciega varios frames.
+-        car_r = vision_carril.analizar_carril(rojo_sin, azul_sin, ancho, alto)
+-        if car_r["valido"]:
+-            car, rojo, azul = car_r, rojo_sin, azul_sin
+-            seg["rojo"], seg["azul"], seg["fuera"], seg["compuerta"] = rojo_sin, azul_sin, None, None
+     vision_carril.actualizar_compuerta(car)
++    elegidas = car["mascaras_lineas"]
++    seg["fuera"] = cv2.bitwise_and(cv2.bitwise_or(rojo, azul),
++                                cv2.bitwise_not(cv2.bitwise_or(elegidas["rojo"], elegidas["azul"])))
++    seg["rojo"], seg["azul"] = elegidas["rojo"], elegidas["azul"]
++    compuerta = vision_carril.crear_compuerta(ancho, alto)
++    if compuerta is not None:
++        seg["compuerta"] = cv2.bitwise_or(compuerta["roja"], compuerta["azul"])
+     info = {"carril": car["valido"], "lineas": car["lineas"], "error": car["error"], "rumbo": car["rumbo"],
+-            "tags": {}, "obst_frac": 0.0, "obst_cm": None, "obst_eval": False}
++            "tags": {}, "obst_frac": 0.0, "obst_cm": None, "obst_eval": False,
++            "confianza_carril": car["confianza"], "motivo_carril": car["motivo"]}
+     corredor = vision_carril.crear_corredor(car, ancho, alto)
+ 
+     tags = vision_tags.detectar_tags(gris_tags, escala)
+-    excluir = cv2.dilate(cv2.bitwise_or(rojo, azul), KERNEL, iterations=2)   # zonas que no cuentan como "no suelo"
++    # Excluir solo las cintas elegidas: un objeto rojo/azul dentro del camino
++    # sigue siendo visible para el detector de obstaculos.
++    excluir = cv2.dilate(cv2.bitwise_or(elegidas["rojo"], elegidas["azul"]), KERNEL, iterations=2)
+     for id_tag, puntos, tamano in tags:
+         info["tags"][id_tag] = tamano
+         cv2.fillPoly(excluir, [puntos.reshape(-1, 1, 2)], 255)
+ 
+-    obst_frac, obst_cm, obst_eval, y_stop = vision_obstaculos.evaluar(frame, corredor, excluir, calibrar_suelo)
++    obst_frac, obst_cm, obst_eval, y_stop = vision_obstaculos.evaluar(
++        frame, corredor, excluir, calibrar_suelo and car["valido"])
+     info["obst_frac"], info["obst_cm"], info["obst_eval"] = obst_frac, obst_cm, obst_eval
+ 
+     # ---------- 2) DIBUJO sobre el video ----------
+@@ -68,5 +73,5 @@
+     frame = vision_obstaculos.dibujar_obstaculos(frame, info, y_stop)
+     if mem.estado.startswith("TERMINADO"):
+         cv2.rectangle(frame, (0, 0), (ancho - 1, alto - 1), C_VERDE, 8)
+-        cv2.putText(frame, "LLEGUE A LA BASE", (ancho // 2 - 190, alto // 2), FUENTE, 1.2, C_VERDE, 3)
++        cv2.putText(frame, "LLEGUE A LA BASE", (ancho // 2 - px_x(190), alto // 2), FUENTE, 1.2, C_VERDE, 3)
+     return frame, info
+--- v4/vision_carril.py
++++ v5/vision_carril.py
+@@ -11,14 +11,12 @@
+ import numpy as np
+ 
+ from config import (ROJO_1, ROJO_2, AZUL_CLARO, KERNEL, FUENTE, C_ROJO, C_CELESTE, C_VERDE, C_AZUL,
+-                    C_BLANCO, C_GRIS, C_MAGENTA, AREA_MINIMA, FRANJAS, ZONA_INICIO, ROJA_A_LA_DERECHA,
+-                    ROJA_MARGEN_IZQ_PX, IGNORAR_AZUL_EN_CURVA, COMPENSAR_CENTRO, CENTRO_A_FRENTE_CM,
+-                    ANCHO_CARRIL_CM, FRANJAS_AJUSTE, ANCHO_MIN_PX, MIN_PX_UNA_LINEA, FILTRAR_BLOQUES,
+-                    GROSOR_MAX_PX, DEPURAR, AREA_MIN_ANALISIS, FILTRAR_FUERA_DE_PISTA, COMPUERTA_MARGEN_REL,
+-                    COMPUERTA_MARGEN_MIN_PX, COMPUERTA_FRAMES_PERDIDO, C_AMARILLO, LARGO_MIN_PX, SEPARACION_TOL,
+-                    COMPUERTA_DENTRO_MIN, COMPUERTA_MARGEN_CURVA, SEMI_RECHAZOS_REAPRENDER,
+-                    FILTRO_AGENTES, FILTRO_FALLBACK, CLUSTER_GAP_PX, ANCHO_LINEA_TOL, SEP_PAR_TOL,
+-                    SALTO_MAX_PX, PRIOR_FRAMES_MAX, SEP_PAR_TOL_PEGADO)
++                    C_BLANCO, C_GRIS, C_MAGENTA, AREA_MINIMA, FRANJAS, ZONA_INICIO,
++                    COMPENSAR_CENTRO, CENTRO_A_FRENTE_CM, ANCHO_CARRIL_CM, FRANJAS_AJUSTE,
++                    FILTRAR_BLOQUES, GROSOR_MAX_PX, DEPURAR, AREA_MIN_ANALISIS,
++                    FILTRAR_FUERA_DE_PISTA, COMPUERTA_MARGEN_REL, COMPUERTA_MARGEN_MIN_PX,
++                    COMPUERTA_FRAMES_PERDIDO, C_AMARILLO, LARGO_MIN_PX, COMPUERTA_MARGEN_CURVA,
++                    TAMANO_IMAGEN, px_x, px_y)
+ from memoria import mem
+ from camara import fila_a_cm, HORIZ_Y
+ 
+@@ -40,7 +38,7 @@
+     dist = cv2.distanceTransform(mascara, cv2.DIST_L2, 3)        # a cuantos px del borde esta cada pixel
+     nucleo = (dist > GROSOR_MAX_PX / 2.0).astype(np.uint8) * 255  # solo queda el centro de lo que es muy grueso
+     if cv2.countNonZero(nucleo) > 0:
+-        lado = GROSOR_MAX_PX + 10
++        lado = GROSOR_MAX_PX + px_x(10)
+         bloques = cv2.dilate(nucleo, np.ones((lado, lado), np.uint8))   # se agranda para cubrir todo el bloque
+         limpia = cv2.bitwise_and(mascara, cv2.bitwise_not(bloques))
+     else:
+@@ -94,11 +92,9 @@
+ 
+ 
+ def crear_compuerta(ancho, alto):
+-    """Donde se espera CADA linea, segun el carril del frame anterior: una franja angosta alrededor
+-    de la azul (borde izquierdo) y otra alrededor de la roja (borde derecho). El azul solo vale
+-    dentro de la franja azul y el rojo solo dentro de la roja; lo demas (afuera de la pista, o
+-    adentro del carril) se ignora. Devuelve {"azul": mascara, "roja": mascara} o None si todavia
+-    no hay carril conocido (entonces se mira toda la imagen)."""
++    """Bandas de diagnostico alrededor de la ultima trayectoria confirmada.
++    La seleccion temporal se aplica en seguimiento_carril, sin cortar componentes.
++    """
+     c = mem.compuerta
+     if not FILTRAR_FUERA_DE_PISTA or c is None or mem.estado == "BUSCANDO":
+         return None
+@@ -107,34 +103,6 @@
+         margen = margen * COMPUERTA_MARGEN_CURVA          # en curva la pista se corre mas entre frames
+     return {"azul": _banda_vertical(c["xi"], c["ys"], margen, ancho, alto),
+             "roja": _banda_vertical(c["xd"], c["ys"], margen, ancho, alto)}
+-
+-
+-def _quedarse_con_lo_de_adentro(mascara, banda):
+-    """Una linea de la pista cae casi toda dentro de su franja. Una mancha que solo asoma un poco
+-    (un objeto pegado a la linea) se borra COMPLETA, no solo la parte de afuera.
+-    Devuelve (lo_que_se_queda, lo_que_se_borra)."""
+-    n, etiquetas = cv2.connectedComponents(mascara, connectivity=8)
+-    if n <= 1:
+-        return mascara, np.zeros_like(mascara)
+-    dentro = np.bincount(etiquetas[banda > 0].ravel(), minlength=n)    # pixeles de cada mancha dentro de la franja
+-    total = np.bincount(etiquetas.ravel(), minlength=n)
+-    buenas = dentro >= COMPUERTA_DENTRO_MIN * np.maximum(total, 1)
+-    buenas[0] = False                                                   # la etiqueta 0 es el fondo
+-    se_queda = np.where(buenas[etiquetas] & (banda > 0), 255, 0).astype(np.uint8)
+-    return se_queda, cv2.bitwise_and(mascara, cv2.bitwise_not(se_queda))
+-
+-
+-def aplicar_compuerta(seg, compuerta):
+-    """Deja solo el azul que esta en la franja azul y el rojo que esta en la franja roja
+-    (lo borrado queda en seg['fuera'] para dibujarlo como FUERA DE PISTA)."""
+-    seg["compuerta"] = None
+-    if compuerta is None:
+-        return seg
+-    seg["azul"], fuera_azul = _quedarse_con_lo_de_adentro(seg["azul"], compuerta["azul"])
+-    seg["rojo"], fuera_roja = _quedarse_con_lo_de_adentro(seg["rojo"], compuerta["roja"])
+-    seg["fuera"] = cv2.bitwise_or(fuera_azul, fuera_roja)
+-    seg["compuerta"] = cv2.bitwise_or(compuerta["azul"], compuerta["roja"])
+-    return seg
+ 
+ 
+ def actualizar_compuerta(car):
+@@ -156,22 +124,6 @@
+ # =====================================================================
+ #  2) Analisis del carril
+ # =====================================================================
+-def centro_x(mascara, y1, y2):
+-    m = cv2.moments(mascara[y1:y2, :], binaryImage=True)
+-    if m["m00"] < 50:
+-        return None
+-    return int(m["m10"] / m["m00"])
+-
+-
+-def centro_x_desde(mascara, y1, y2, x_min):
+-    """Como centro_x, pero solo mira las columnas desde x_min hacia la derecha."""
+-    x_min = max(0, int(x_min))
+-    m = cv2.moments(mascara[y1:y2, x_min:], binaryImage=True)
+-    if m["m00"] < 50:
+-        return None
+-    return int(m["m10"] / m["m00"]) + x_min
+-
+-
+ def semi_estimada(i):
+     """Separacion aprendida para la franja i (o la de la franja mas cercana que la tenga)."""
+     semi = mem.semi
+@@ -180,7 +132,11 @@
+     for d in range(1, FRANJAS):
+         for j in (i - d, i + d):
+             if 0 <= j < FRANJAS and semi[j] is not None:
+-                return semi[j]
++                alto = TAMANO_IMAGEN[1]
++                inicio = alto * ZONA_INICIO
++                paso = (alto - inicio) / FRANJAS
++                yi, yj = inicio + (i + 0.5) * paso, inicio + (j + 0.5) * paso
++                return semi[j] * max(yi - HORIZ_Y, 1.0) / max(yj - HORIZ_Y, 1.0)
+     return None
+ 
+ 
+@@ -194,7 +150,7 @@
+     for c, ym in centros[-FRANJAS_AJUSTE:]:
+         i = min(FRANJAS - 1, max(0, (ym - y_inicio) // alto_franja))
+         ref = semi_estimada(i)
+-        if ref is None or abs(ref) < 5:
++        if ref is None or abs(ref) < px_x(5):
+             continue
+         escala = (ANCHO_CARRIL_CM / 2.0) / abs(ref)          # cm por pixel en esa franja
+         x_cm = (c - ancho / 2.0) * escala                    # lado: + = carril a la derecha
+@@ -210,287 +166,16 @@
+     return x_en_centro / escala_cerca
+ 
+ 
+-# =====================================================================
+-#  2a) Filtro de AGENTES EXTERNOS: elegir que grupos de color son MIS lineas
+-# =====================================================================
+-def _lista_ancho(color):
+-    return mem.w_rojo if color == "roja" else mem.w_azul
+-
+-
+-def _ancho_esperado(color, i, ys):
+-    """Ancho tipico (px) de la linea en la franja i. Si esa franja no lo tiene, usa el de la mas
+-    cercana ajustado por la perspectiva (las franjas de abajo se ven mas anchas)."""
+-    w = _lista_ancho(color)
+-    if w[i] is not None:
+-        return w[i]
+-    for d in range(1, FRANJAS):
+-        for j in (i - d, i + d):
+-            if 0 <= j < FRANJAS and w[j] is not None:
+-                return w[j] * max(ys[i] - HORIZ_Y, 1.0) / max(ys[j] - HORIZ_Y, 1.0)
+-    return None
+-
+-
+-def _aprender_ancho(color, i, w_obs):
+-    """Aprende el ancho de la linea bajando rapido y subiendo lento: un objeto pegado que
+-    ensancha el grupo no puede 'enseñarle' a Nika que la linea es gorda."""
+-    w = _lista_ancho(color)
+-    if w[i] is None:
+-        w[i] = w_obs
+-    elif w_obs < w[i]:
+-        w[i] = 0.7 * w[i] + 0.3 * w_obs
+-    else:
+-        w[i] = 0.98 * w[i] + 0.02 * w_obs
+-
+-
+-def _olvidar_previos():
+-    mem.prev_xr = [None] * FRANJAS
+-    mem.prev_xa = [None] * FRANJAS
+-    mem.prev_perdido = 0
+-
+-
+-def _grupos(mascara, y1, y2, x_min, color, i, ys):
+-    """Separa lo de un color en la franja en GRUPOS de columnas pegadas (una linea, una media,
+-    un zapato...). De cada uno da: x (centro), masa, ancho (px) y los limites. Si el grupo es
+-    mucho mas ancho que la linea (linea + objeto pegado), el centro se calcula desde el borde de
+-    la linea que da al CARRIL: los objetos externos siempre se pegan por afuera."""
+-    sub = mascara[y1:y2, x_min:]
+-    perfil = np.count_nonzero(sub, axis=0)
+-    cols = np.flatnonzero(perfil)
+-    if len(cols) == 0:
+-        return []
+-    w_esp = _ancho_esperado(color, i, ys)
+-    grupos = []
+-    for g in np.split(cols, np.flatnonzero(np.diff(cols) > CLUSTER_GAP_PX) + 1):
+-        cuenta = perfil[g]
+-        masa = int(cuenta.sum())
+-        if masa < 50:
+-            continue
+-        x0, x1 = int(g[0]), int(g[-1])
+-        bloque = sub[:, x0:x1 + 1] > 0
+-        filas = bloque.any(axis=1)
+-        ancho_eq = masa / float(max(int(filas.sum()), 1))      # ancho medio por fila (no depende de la inclinacion)
+-        x = int((g * cuenta).sum() / masa) + x_min
+-        pegado = False
+-        if w_esp is not None and ancho_eq > ANCHO_LINEA_TOL * w_esp:
+-            pegado = True
+-            b = bloque[filas]
+-            if color == "roja":     # el carril esta a la izquierda de la roja: vale su borde izquierdo
+-                borde = np.median(np.argmax(b, axis=1))
+-                x = int(x0 + x_min + borde + w_esp / 2.0)
+-            else:                   # el carril esta a la derecha de la azul: vale su borde derecho
+-                borde = np.median(b.shape[1] - 1 - np.argmax(b[:, ::-1], axis=1))
+-                x = int(x0 + x_min + borde - w_esp / 2.0)
+-        grupos.append({"x": x, "x0": x0 + x_min, "x1": x1 + x_min, "masa": masa,
+-                       "ancho": ancho_eq, "pegado": pegado, "color": color, "y1": y1, "y2": y2})
+-    return grupos
+-
+-
+-def _mejor_solo(grupos, color, i):
+-    """Con UNA sola linea visible: el grupo mas cercano a donde estaba en el frame anterior; sin
+-    historial, el de adentro (la roja es el borde derecho: la de mas a la izquierda; la azul, el
+-    borde izquierdo: la de mas a la derecha). Lo de afuera de la pista queda mas lejos."""
+-    if not grupos:
+-        return None
+-    previo = (mem.prev_xr if color == "roja" else mem.prev_xa)[i]
+-    if previo is not None:
+-        g = min(grupos, key=lambda g: abs(g["x"] - previo))
+-        return g if abs(g["x"] - previo) <= SALTO_MAX_PX else None
+-    return min(grupos, key=lambda g: g["x"]) if color == "roja" else max(grupos, key=lambda g: g["x"])
+-
+-
+-def _parecido_a_linea(g, i, ys):
+-    """Que tan 'de linea' es un grupo (0 = perfecto): su ancho comparado con el aprendido."""
+-    w = _ancho_esperado(g["color"], i, ys)
+-    if w is None or w <= 0:
+-        return 0.0
+-    return abs(np.log(max(g["ancho"], 1.0) / w))
+-
+-
+-def _elegir_franja(rojo, azul, y1, y2, i, ancho, ys):
+-    """Decide que grupo rojo y que grupo azul son las lineas de MI carril en esta franja.
+-    Devuelve (grupo_azul o None, grupo_rojo o None, lista de rectangulos ignorados)."""
+-    en_curva = mem.modo_curva and IGNORAR_AZUL_EN_CURVA
+-    gr = _grupos(rojo, y1, y2, 0, "roja", i, ys)
+-    ga = [] if en_curva else _grupos(azul, y1, y2, 0, "azul", i, ys)
+-
+-    # 1) Las dos lineas: el par azul -> roja (la roja a la DERECHA de la azul) que mejor cuadra con
+-    #    la separacion aprendida; sin referencia, el par mas cercano. Las medias/zapatos de afuera
+-    #    quedan mas lejos o del lado equivocado, asi que no entran en el par.
+-    ref = semi_estimada(i)
+-    mejor = None
+-    for a in ga:
+-        for r in gr:
+-            sep = r["x"] - a["x"]
+-            if sep < ANCHO_MIN_PX:
+-                continue
+-            if ref is not None and abs(ref) > 5:
+-                costo = abs(sep / 2.0 - abs(ref)) / abs(ref)
+-                # un grupo anormalmente ancho (media, zapato) solo vale si, tras quitarle lo pegado, cae donde debe
+-                if costo > (SEP_PAR_TOL_PEGADO if (a["pegado"] or r["pegado"]) else SEP_PAR_TOL):
+-                    continue
+-            else:
+-                costo = sep
+-            if mejor is None or costo < mejor[0]:
+-                mejor = (costo, a, r)
+-    if mejor is not None:
+-        g_a, g_r = mejor[1], mejor[2]
+-    else:
+-        # 2) Una sola linea (curva, linea tapada...) o un par que no cuadra
+-        g_a = _mejor_solo(ga, "azul", i)
+-        if ROJA_A_LA_DERECHA:
+-            x_min = (g_a["x"] + ANCHO_MIN_PX // 2) if g_a is not None else (ancho // 2 - ROJA_MARGEN_IZQ_PX)
+-        else:
+-            x_min = 0
+-        g_r = _mejor_solo(_grupos(rojo, y1, y2, max(0, int(x_min)), "roja", i, ys), "roja", i)
+-        if g_a is not None and g_r is not None:
+-            # hay azul Y roja pero no forman un carril: una de las dos es un objeto. Se queda con la que mas parece linea.
+-            if _parecido_a_linea(g_a, i, ys) < _parecido_a_linea(g_r, i, ys):
+-                g_r = None
+-            else:
+-                g_a = None
+-
+-    ignorados = []
+-    elegidos = [g for g in (g_a, g_r) if g is not None]
+-    for g in ga + gr:
+-        if not any(g["x0"] <= e["x1"] and e["x0"] <= g["x1"] for e in elegidos):
+-            ignorados.append((g["x0"], g["y1"], g["x1"], g["y2"]))
+-    return g_a, g_r, ignorados
+-
+-
+-# =====================================================================
+-#  2b) Analisis del carril
+-# =====================================================================
+-def _analizar(rojo, azul, ancho, alto, filtro):
+-    semi = mem.semi
+-    y_inicio = int(alto * ZONA_INICIO)
+-    alto_franja = (alto - y_inicio) // FRANJAS
+-    ys = [y_inicio + i * alto_franja + alto_franja // 2 for i in range(FRANJAS)]
+-    centros, izq, der, tipos, ignorados = [], [], [], [], []
+-    n = {"ambas": 0, "roja": 0, "azul": 0}
+-    nuevo_xr, nuevo_xa = [None] * FRANJAS, [None] * FRANJAS
+-    for i in range(FRANJAS):
+-        y1 = y_inicio + i * alto_franja
+-        y2 = y1 + alto_franja
+-        ym = (y1 + y2) // 2
+-        g_a = g_r = None
+-        if filtro:
+-            g_a, g_r, ign = _elegir_franja(rojo, azul, y1, y2, i, ancho, ys)
+-            ignorados += ign
+-            xa = g_a["x"] if g_a else None
+-            xr = g_r["x"] if g_r else None
+-            ma = g_a["masa"] if g_a else 0
+-            mr = g_r["masa"] if g_r else 0
+-        else:
+-            xa = centro_x(azul, y1, y2)
+-            if mem.modo_curva and IGNORAR_AZUL_EN_CURVA:
+-                xa = None               # en curva la linea azul (interna) se ignora
+-            if ROJA_A_LA_DERECHA:
+-                # solo cuenta la roja que esta a la derecha de la azul (la del otro carril queda fuera)
+-                x_min_roja = (xa + ANCHO_MIN_PX // 2) if xa is not None else (ancho // 2 - ROJA_MARGEN_IZQ_PX)
+-            else:
+-                x_min_roja = 0
+-            xr = centro_x_desde(rojo, y1, y2, x_min_roja)
+-            ma = cv2.countNonZero(azul[y1:y2, :])
+-            mr = cv2.countNonZero(rojo[y1:y2, max(0, int(x_min_roja)):])
+-        c = None
+-        tipo = None
+-        mitad = 0.0
+-        if xr is not None and xa is not None and abs(xr - xa) >= ANCHO_MIN_PX:
+-            nuevo = (xr - xa) / 2.0
+-            if ROJA_A_LA_DERECHA:
+-                nuevo = abs(nuevo)
+-            conocida = semi_estimada(i)
+-            if (SEPARACION_TOL > 0 and conocida is not None and
+-                    abs(abs(nuevo) - abs(conocida)) > SEPARACION_TOL * abs(conocida)):
+-                # azul y roja no estan a la distancia de siempre: una NO es de la pista, esta franja se salta.
+-                # Pero si pasa muchos frames seguidos, lo raro es el valor aprendido: se olvida y se reaprende.
+-                mem.semi_rechazos[i] += 1
+-                if mem.semi_rechazos[i] >= SEMI_RECHAZOS_REAPRENDER:
+-                    semi[i] = None
+-                    mem.semi_rechazos[i] = 0
+-            else:
+-                mem.semi_rechazos[i] = 0
+-                semi[i] = nuevo if semi[i] is None else 0.9 * semi[i] + 0.1 * nuevo
+-                c, tipo, mitad = (xr + xa) / 2.0, "ambas", abs(xr - xa) / 2.0
+-        elif xr is not None and xa is None and mr >= MIN_PX_UNA_LINEA:
+-            ref = semi_estimada(i)
+-            if ref is not None:
+-                if ROJA_A_LA_DERECHA:
+-                    ref = abs(ref)  # la roja es el borde derecho: el centro queda a la izquierda de ella
+-                c, tipo, mitad = xr - ref, "roja", abs(ref)
+-        elif xa is not None and xr is None and ma >= MIN_PX_UNA_LINEA:
+-            ref = semi_estimada(i)
+-            if ref is not None:
+-                if ROJA_A_LA_DERECHA:
+-                    ref = abs(ref)  # la azul es el borde izquierdo: el centro queda a la derecha de ella
+-                c, tipo, mitad = xa + ref, "azul", abs(ref)
+-        if c is not None:
+-            centros.append((c, ym))
+-            izq.append((c - mitad, ym))
+-            der.append((c + mitad, ym))
+-            tipos.append(tipo)
+-            n[tipo] += 1
+-            if filtro:      # recuerda donde esta cada linea y que tan ancha es (solo lo que se uso de verdad)
+-                if tipo in ("ambas", "roja") and g_r is not None:
+-                    nuevo_xr[i] = xr
+-                    if not g_r["pegado"]:
+-                        _aprender_ancho("roja", i, g_r["ancho"])
+-                if tipo in ("ambas", "azul") and g_a is not None:
+-                    nuevo_xa[i] = xa
+-                    if not g_a["pegado"]:
+-                        _aprender_ancho("azul", i, g_a["ancho"])
+-
+-    res = {"valido": len(centros) >= 2, "centros": centros, "izq": izq, "der": der,
+-           "tipos": tipos, "lineas": "ninguna", "error": 0.0, "error_camara": 0.0, "rumbo": 0.0,
+-           "ignorados": ignorados, "fallback": False}
+-    if filtro:
+-        if res["valido"]:
+-            mem.prev_xr, mem.prev_xa, mem.prev_perdido = nuevo_xr, nuevo_xa, 0
+-        else:
+-            mem.prev_perdido += 1
+-            if mem.prev_perdido > PRIOR_FRAMES_MAX:
+-                _olvidar_previos()
+-    if not res["valido"]:
+-        return res
+-    if n["ambas"] >= n["roja"] + n["azul"]:
+-        res["lineas"] = "ambas"
+-    elif n["roja"] >= n["azul"]:
+-        res["lineas"] = "solo roja"
+-    else:
+-        res["lineas"] = "solo azul"
+-    cercanos = centros[-3:]                                   # las franjas mas cercanas al robot
+-    res["error"] = sum(c for c, _ in cercanos) / len(cercanos) - ancho / 2.0
+-    res["error_camara"] = res["error"]                         # lo que ve la camara (punto adelante)
+-    if COMPENSAR_CENTRO:
+-        e_centro = error_en_centro(centros, ancho, y_inicio, alto_franja)
+-        if e_centro is not None:
+-            res["error"] = e_centro                            # desvio en el centro fisico del robot
+-    if len(centros) >= 3:                                     # curva = cuanto se corre el carril hacia un lado
+-        xs = np.array([c for c, _ in centros], dtype=float)
+-        yy = np.array([y for _, y in centros], dtype=float)
+-        pendiente = np.polyfit(yy, xs, 1)[0]
+-        res["rumbo"] = float(-pendiente * (yy.max() - yy.min()))
+-    else:
+-        res["rumbo"] = float(centros[0][0] - centros[-1][0])
+-    return res
+-
+-
+ def analizar_carril(rojo, azul, ancho, alto):
+-    """Busca el centro del carril franja por franja:
+-       - se ven las dos lineas  -> el centro es el punto medio (y se aprende la separacion)
+-       - se ve solo una          -> el centro se calcula con la separacion aprendida
+-    Con FILTRO_AGENTES elige que grupos de color son las lineas de MI carril (ignora medias, zapatos...).
+-    Si con el filtro no hay carril, reintenta a la manera antigua en el mismo frame.
+-    Devuelve un diccionario con los puntos, el desvio (error) y la curva (rumbo)."""
+-    if not FILTRO_AGENTES:
+-        return _analizar(rojo, azul, ancho, alto, False)
+-    res = _analizar(rojo, azul, ancho, alto, True)
+-    if not res["valido"] and FILTRO_FALLBACK:
+-        res2 = _analizar(rojo, azul, ancho, alto, False)
+-        if res2["valido"]:
+-            _olvidar_previos()
+-            res2["fallback"] = True
+-            return res2
++    """Selecciona una trayectoria completa y confirmada; nunca promedia objetos sueltos."""
++    from seguimiento_carril import analizar
++    res = analizar(rojo, azul, ancho, alto, HORIZ_Y)
++    if res["valido"] and COMPENSAR_CENTRO:
++        y_inicio = int(alto * ZONA_INICIO)
++        alto_franja = (alto - y_inicio) // FRANJAS
++        error = error_en_centro(res["centros"], ancho, y_inicio, alto_franja)
++        if error is not None:
++            res["error"] = error
+     return res
+ 
+ 
+@@ -516,7 +201,7 @@
+     if DEPURAR:
+         frame = cv2.bitwise_and(frame, frame, mask=cv2.bitwise_or(rojo, azul))
+         cv2.putText(frame, "grosor linea: roja " + str(int(seg["grosor_r"])) + " px, azul " + str(int(seg["grosor_a"])) +
+-                    " px (limite " + str(GROSOR_MAX_PX) + ")", (10, 80), FUENTE, 0.55, C_BLANCO, 2)
++                    " px (limite " + str(GROSOR_MAX_PX) + ")", (px_x(10), px_y(80)), FUENTE, 0.55, C_BLANCO, 2)
+ 
+     # lo que se ignora se marca en gris con la palabra IGNORADO
+     for bloques in (seg["bloques_r"], seg["bloques_a"]):
+@@ -527,19 +212,20 @@
+                     continue
+                 cv2.drawContours(frame, [z], -1, C_GRIS, 3)
+                 zx, zy, zw, zh = cv2.boundingRect(z)
+-                cv2.putText(frame, "IGNORADO", (zx, max(zy - 8, 20)), FUENTE, 0.6, C_GRIS, 2)
++                cv2.putText(frame, "IGNORADO", (zx, max(zy - px_y(8), px_y(20))), FUENTE, 0.6, C_GRIS, 2)
+ 
+     # zona de pista esperada (amarillo) y lo de afuera que se ignora (gris)
+     if seg["compuerta"] is not None:
+         zonas, _ = cv2.findContours(seg["compuerta"], cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+         cv2.drawContours(frame, zonas, -1, C_AMARILLO, 1)
++    if seg["fuera"] is not None:
+         zonas, _ = cv2.findContours(seg["fuera"], cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+         for z in zonas:
+             if cv2.contourArea(z) < AREA_MINIMA:
+                 continue
+             cv2.drawContours(frame, [z], -1, C_GRIS, 2)
+             zx, zy, zw, zh = cv2.boundingRect(z)
+-            cv2.putText(frame, "FUERA DE PISTA", (zx, max(zy - 8, 20)), FUENTE, 0.5, C_GRIS, 2)
++            cv2.putText(frame, "NO ES LINEA", (zx, max(zy - px_y(8), px_y(20))), FUENTE, 0.5, C_GRIS, 2)
+ 
+     # --- Lineas roja y azul ---
+     for mascara, color, nombre in ((rojo, C_ROJO, "Linea roja"),
+@@ -550,17 +236,17 @@
+                 continue
+             cv2.drawContours(frame, [c], -1, color, 3)
+             x, y, w, h = cv2.boundingRect(c)
+-            cv2.putText(frame, nombre, (x, max(y - 8, 20)), FUENTE, 0.6, color, 2)
++            cv2.putText(frame, nombre, (x, max(y - px_y(8), px_y(20))), FUENTE, 0.6, color, 2)
+     return frame
+ 
+ 
+ def dibujar_carril(frame, car, ancho, alto):
+     """Marca central, poligono verde del carril, linea de centros y texto. Devuelve el frame."""
+-    cv2.line(frame, (ancho // 2, alto - 40), (ancho // 2, alto - 10), C_BLANCO, 2)
++    cv2.line(frame, (ancho // 2, alto - px_y(40)), (ancho // 2, alto - px_y(10)), C_BLANCO, 2)
+     for (x0, y1, x1, y2) in car.get("ignorados", []):      # grupos de color que el filtro NO tomo como linea
+         cv2.rectangle(frame, (x0, y1), (x1, y2), C_GRIS, 1)
+     if car.get("ignorados"):
+-        cv2.putText(frame, "IGNORADO: objeto fuera de la pista", (10, 80), FUENTE, 0.5, C_GRIS, 1)
++        cv2.putText(frame, "Objetos descartados como lineas", (px_x(10), px_y(80)), FUENTE, 0.5, C_GRIS, 1)
+     if car["valido"]:
+         poligono = np.array(car["izq"] + car["der"][::-1], np.int32)
+         capa = frame.copy()
+@@ -568,10 +254,10 @@
+         frame = cv2.addWeighted(capa, 0.3, frame, 0.7, 0)
+         cv2.polylines(frame, [np.array(car["centros"], np.int32)], False, C_AZUL, 3)
+         for (cx, cy), tipo in zip(car["centros"], car["tipos"]):
+-            cv2.circle(frame, (int(cx), int(cy)), 5, C_AZUL if tipo == "ambas" else C_MAGENTA, -1)
++            cv2.circle(frame, (int(cx), int(cy)), px_x(5), C_AZUL if tipo == "ambas" else C_MAGENTA, -1)
+         cv2.putText(frame, ("CURVA " if mem.modo_curva else "") + "Carril (" + car["lineas"] + "): desvio centro " +
+                     str(int(car["error"])) + " px (camara " + str(int(car["error_camara"])) + "), curva " +
+-                    str(int(car["rumbo"])), (10, 30), FUENTE, 0.55, C_VERDE, 2)
+-    else:
+-        cv2.putText(frame, "Carril NO detectado", (10, 30), FUENTE, 0.7, C_ROJO, 2)
++                    str(int(car["rumbo"])), (px_x(10), px_y(30)), FUENTE, 0.55, C_VERDE, 2)
++    else:
++        cv2.putText(frame, "Carril: " + car.get("motivo", "no detectado"), (px_x(10), px_y(24)), FUENTE, 0.7, C_ROJO, 2)
+     return frame
+--- v4/vision_obstaculos.py
++++ v5/vision_obstaculos.py
+@@ -12,16 +12,16 @@
+ 
+ from config import (OBST_VER_CM, OBST_STOP_CM, OBST_UMBRAL, OBST_FRACCION, OBST_FILA_MIN_PX,
+                     OBST_FRAMES, OBST_LIBRE_FRAMES, AUTO_RECALIBRAR_SUELO, AUTO_SUELO_CADA_S,
+-                    AUTO_SUELO_ALFA, AUTO_SUELO_MAX_MALO, AUTO_SUELO_MAX_SALTO, KERNEL, FUENTE, C_ROJO, C_VERDE, C_NARANJA, C_GRIS)
++                    AUTO_SUELO_ALFA, AUTO_SUELO_MAX_MALO, AUTO_SUELO_MAX_SALTO, KERNEL, FUENTE, C_ROJO, C_VERDE, C_NARANJA, C_GRIS, px_x, px_y, area_px)
+ from memoria import mem
+ from camara import fila_a_cm, cm_a_fila
+ 
+ 
+ def _zona_de_vigilancia(alto):
+     """Filas de la imagen que se vigilan: desde y_ver hasta y_fin, con la linea de frenado y_stop."""
+-    y_fin = alto - 6
+-    y_ver = max(0, min(cm_a_fila(OBST_VER_CM), y_fin - 40))
+-    y_stop = max(y_ver + 10, min(cm_a_fila(OBST_STOP_CM), y_fin - 10))
++    y_fin = alto - px_y(6)
++    y_ver = max(0, min(cm_a_fila(OBST_VER_CM), y_fin - px_y(40)))
++    y_stop = max(y_ver + px_y(10), min(cm_a_fila(OBST_STOP_CM), y_fin - px_y(10)))
+     return y_ver, y_stop, y_fin
+ 
+ 
+@@ -36,16 +36,16 @@
+     obst_frac, obst_cm, obst_eval = 0.0, None, False
+     banda = (corredor[y_ver:y_fin, :] > 0) & (excluir[y_ver:y_fin, :] == 0)
+     n_banda = int(np.count_nonzero(banda))
+-    if calibrar_suelo and n_banda > 400:
++    if calibrar_suelo and n_banda > area_px(400):
+         mem.ref_suelo = np.median(lab_banda[banda], axis=0).astype(np.float32)
+-    if mem.ref_suelo is not None and n_banda > 400:
++    if mem.ref_suelo is not None and n_banda > area_px(400):
+         diferencia = np.linalg.norm(lab_banda - mem.ref_suelo, axis=2)
+         malo = ((diferencia > OBST_UMBRAL) & banda).astype(np.uint8) * 255
+         malo = cv2.morphologyEx(malo, cv2.MORPH_OPEN, KERNEL)
+         k0 = y_stop - y_ver                                  # desde aqui hacia abajo = franja de peligro
+         v_stop = int(np.count_nonzero(banda[k0:, :]))
+         m_stop = int(np.count_nonzero(malo[k0:, :]))
+-        obst_frac = (m_stop / v_stop) if v_stop > 200 else 0.0
++        obst_frac = (m_stop / v_stop) if v_stop > area_px(200) else 0.0
+         filas = np.where(np.count_nonzero(malo, axis=1) >= OBST_FILA_MIN_PX)[0]
+         if len(filas):
+             obst_cm = round(fila_a_cm(y_ver + int(filas.max())), 1)   # base del obstaculo = su punto mas cercano
+@@ -101,7 +101,7 @@
+     """Linea naranja de frenado y el texto de estado del camino."""
+     ancho = frame.shape[1]
+     cv2.line(frame, (0, y_stop), (ancho, y_stop), C_NARANJA, 1)
+-    cv2.putText(frame, "frena a " + str(int(OBST_STOP_CM)) + " cm", (ancho - 150, y_stop - 6), FUENTE, 0.5, C_NARANJA, 1)
++    cv2.putText(frame, "frena a " + str(int(OBST_STOP_CM)) + " cm", (ancho - px_x(150), y_stop - px_y(6)), FUENTE, 0.5, C_NARANJA, 1)
+     if mem.ref_suelo is None:
+         color_t, texto_t = C_GRIS, "Suelo sin calibrar"
+     elif mem.obstaculo:
+@@ -110,5 +110,5 @@
+         color_t, texto_t = C_NARANJA, "obstaculo a ~" + str(int(info["obst_cm"])) + " cm"
+     else:
+         color_t, texto_t = C_VERDE, "camino libre (%d%%)" % int(info["obst_frac"] * 100)
+-    cv2.putText(frame, texto_t, (10, 55), FUENTE, 0.6, color_t, 2)
++    cv2.putText(frame, texto_t, (px_x(10), px_y(55)), FUENTE, 0.6, color_t, 2)
+     return frame
+--- v4/camara.py
++++ v5/camara.py
+@@ -7,10 +7,7 @@
+ """
+ import time
+ 
+-from picamera2 import Picamera2
+-from libcamera import Transform
+-
+-from config import TAMANO_CAPTURA, CAL_DIST, BLOQUEAR_EXPOSICION
++from config import TAMANO_CAPTURA, CAL_DIST, BLOQUEAR_EXPOSICION, px_y
+ 
+ cam = None
+ 
+@@ -18,10 +15,18 @@
+ def iniciar():
+     """Enciende la camara. Se llama una sola vez desde main.py."""
+     global cam
++    # Las dependencias de Raspberry solo se cargan al iniciar la camara.
++    from picamera2 import Picamera2
++    from libcamera import Transform
++
+     cam = Picamera2()
+     cam.configure(cam.create_preview_configuration(
+         main={"format": "RGB888", "size": TAMANO_CAPTURA},
+         transform=Transform(hflip=0, vflip=0)))
++    configuracion = cam.camera_configuration()
++    real = tuple(configuracion["main"]["size"])
++    if real != TAMANO_CAPTURA:
++        raise RuntimeError("La camara negocio %s; se esperaba %s" % (real, TAMANO_CAPTURA))
+     cam.start()
+     try:   # avisa que modo del sensor eligio la camara (si cambia, cambia el campo de vision)
+         print("Camara: captura", TAMANO_CAPTURA, "| sensor", cam.camera_configuration().get("sensor"))
+@@ -67,7 +72,7 @@
+ 
+ 
+ def fila_a_cm(fila):
+-    if fila <= HORIZ_Y + 1:
++    if fila <= HORIZ_Y + max(px_y(1), 1):
+         return 999.0
+     return K_DIST / (fila - HORIZ_Y)
+ 

@@ -1,0 +1,299 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nika</title>
+<style>
+  :root {
+    --bg:#0e1116; --card:#171b22; --linea:#262c36; --txt:#e6e9ef; --suave:#8b95a5;
+    --azul:#2f6fed; --verde:#2e9d57; --rojo:#d64545; --naranja:#d98a1c; --violeta:#7c5cd6;
+    --b: 56px;
+  }
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; overflow:hidden; background:var(--bg); color:var(--txt);
+               font-family:system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size:14px; }
+  .app { height:100vh; height:100dvh; padding:10px; gap:10px; display:grid;
+         grid-template-columns:minmax(0,1fr) clamp(280px, 28vw, 400px);
+         grid-template-rows:auto minmax(0,1fr); }
+  header { grid-column:1 / -1; display:flex; align-items:center; gap:8px; min-width:0; }
+  header h1 { margin:0 6px 0 0; font-size:20px; letter-spacing:.5px; }
+  .chip { padding:5px 10px; border-radius:999px; background:#2a303b; font-size:13px; white-space:nowrap;
+          overflow:hidden; text-overflow:ellipsis; min-width:0; flex:0 1 auto; }
+  #chipEstado { flex:1 1 auto; }
+  .chip.verde { background:var(--verde); } .chip.rojo { background:var(--rojo); }
+  .chip.naranja { background:var(--naranja); } .chip.azul { background:var(--azul); }
+  .chip.violeta { background:var(--violeta); } .chip.gris { background:#2a303b; color:var(--suave); }
+
+  .video { position:relative; min-width:0; min-height:0; background:#000; border-radius:12px;
+           overflow:hidden; display:flex; }
+  .video img { width:100%; height:100%; object-fit:contain; display:block; }
+  #llegada { position:absolute; left:50%; top:12px; transform:translateX(-50%); padding:10px 22px;
+             background:var(--verde); border-radius:12px; font-size:20px; font-weight:700; text-align:center;
+             display:none; box-shadow:0 4px 18px rgba(0,0,0,.5); max-width:calc(100% - 20px); }
+  #toast { position:absolute; left:10px; bottom:10px; max-width:calc(100% - 20px); padding:6px 12px;
+           background:rgba(0,0,0,.72); border-radius:8px; font-size:13px; display:none; }
+
+  .panel { min-height:0; display:flex; flex-direction:column; gap:8px; }
+  .card { background:var(--card); border:1px solid var(--linea); border-radius:12px; padding:9px; flex:none; min-width:0; }
+  .modos { display:flex; gap:8px; }
+  .modos button { flex:1; padding:10px 0; background:#2a303b; font-size:15px; }
+  .modos button.activo { background:var(--azul); }
+
+  .info { display:grid; grid-template-columns:auto 1fr; gap:3px 10px; font-size:13px; }
+  .info span:nth-child(odd) { color:var(--suave); }
+  .info span:nth-child(even) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+  .enc .titulo { color:var(--suave); font-size:12px; margin-bottom:5px; display:flex; justify-content:space-between; }
+  .enc-grid { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:6px; }
+  .m { background:#10141a; border-radius:8px; padding:5px 3px; text-align:center; line-height:1.25; min-width:0; }
+  .m b { font-size:12px; color:var(--suave); display:block; }
+  .m .p { font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .m .c, .m .v { font-size:11px; color:var(--suave); display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  .manual { flex:1 1 0; min-height:0; overflow:hidden; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; }
+  body:not(.manual) .manual { opacity:.35; pointer-events:none; }
+  .dpad { display:grid; grid-template-columns:repeat(3, var(--b)); grid-template-rows:repeat(3, var(--b)); gap:6px; }
+  .dpad button { background:#3a4350; font-size:calc(var(--b) * .42); }
+  .dpad button.on { background:var(--verde); }
+  .dpad .arriba { grid-column:2; grid-row:1; } .dpad .izq { grid-column:1; grid-row:2; }
+  .dpad .centro { grid-column:2; grid-row:2; background:var(--rojo); font-size:calc(var(--b) * .24); font-weight:700; }
+  .dpad .der { grid-column:3; grid-row:2; } .dpad .abajo { grid-column:2; grid-row:3; }
+  .lat { width:min(100%, 330px); text-align:center; font-size:12px; color:var(--suave); }
+  .lat input { width:100%; height:30px; margin:2px 0 0; }
+  .lat b { color:var(--txt); }
+
+  .acciones { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .acciones button { padding:9px 4px; font-size:13px; background:#2a303b; }
+  .acciones .parar { background:var(--rojo); font-weight:700; }
+
+  button { border:none; border-radius:10px; color:#fff; cursor:pointer; font-family:inherit;
+           touch-action:manipulation; user-select:none; -webkit-user-select:none; }
+  .dpad button, #sl { touch-action:none; }
+  button:active { filter:brightness(1.25); }
+
+  /* Poca altura: se quitan detalles para que quepa todo */
+  @media (max-height:700px) {
+    .enc .titulo { display:none; }
+    .m .v { display:none; }
+    .modos button { padding:7px 0; font-size:14px; }
+    .card { padding:7px; }
+  }
+
+  /* Celular de lado (poca altura y mas ancho que alto): los controles en dos columnas */
+  @media (max-height:520px) and (min-aspect-ratio:1/1) {
+    .app { grid-template-columns:minmax(0,1fr) minmax(0,54vw); gap:6px; padding:6px; }
+    .panel { display:grid; gap:6px; grid-template-columns:1fr 1fr; grid-template-rows:auto auto minmax(0,1fr);
+             grid-template-areas:"modos manual" "enc manual" "acc manual"; }
+    .modos { grid-area:modos; } .enc { grid-area:enc; } .manual { grid-area:manual; }
+    .acciones { grid-area:acc; align-content:start; }
+    .enc-grid { grid-template-columns:repeat(2, minmax(0,1fr)); }
+    .info { display:none; }
+    header h1 { font-size:16px; }
+  }
+
+  /* Pantalla vertical (celular): video arriba, controles abajo en dos columnas */
+  @media (max-aspect-ratio:1/1) {
+    .app { grid-template-columns:minmax(0,1fr); grid-template-rows:auto clamp(140px, 30dvh, 400px) minmax(0,1fr); }
+    .panel { display:grid; gap:8px; grid-template-columns:1fr 1fr; grid-template-rows:auto auto minmax(0,1fr) auto;
+             grid-template-areas:"modos modos" "enc enc" "manual info" "manual acc"; }
+    .modos { grid-area:modos; } .enc { grid-area:enc; } .manual { grid-area:manual; }
+    .info { grid-area:info; align-content:start; } .acciones { grid-area:acc; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Nika</h1>
+    <span class="chip gris" id="chipEstado">...</span>
+    <span class="chip gris" id="chipObst">Suelo sin calibrar</span>
+    <span class="chip gris" id="chipEsp">ESP32</span>
+    <span class="chip gris" id="chipCarga">Carga ...</span>
+  </header>
+
+  <div class="video">
+    <img src="/video" alt="Camara de Nika">
+    <div id="llegada"></div>
+    <div id="toast"></div>
+  </div>
+
+  <aside class="panel">
+    <div class="card modos">
+      <button id="bAuto" onclick="modo('auto')">Automatico</button>
+      <button id="bMan" onclick="modo('manual')">Manual</button>
+    </div>
+
+    <div class="card enc">
+      <div class="titulo"><span>Encoders (adelante +, atras -)</span></div>
+      <div class="enc-grid">
+        <div class="m"><b>M1</b><span class="p" id="p0">-</span><span class="c" id="c0">-</span><span class="v" id="v0">-</span></div>
+        <div class="m"><b>M2</b><span class="p" id="p1">-</span><span class="c" id="c1">-</span><span class="v" id="v1">-</span></div>
+        <div class="m"><b>M3</b><span class="p" id="p2">-</span><span class="c" id="c2">-</span><span class="v" id="v2">-</span></div>
+        <div class="m"><b>M4</b><span class="p" id="p3">-</span><span class="c" id="c3">-</span><span class="v" id="v3">-</span></div>
+      </div>
+    </div>
+
+    <div class="card manual">
+      <div class="dpad">
+        <button class="arriba" data-eje="av" data-val="100">&#9650;</button>
+        <button class="izq" data-eje="giro" data-val="-100">&#9664;</button>
+        <button class="centro" id="freno">FRENO</button>
+        <button class="der" data-eje="giro" data-val="100">&#9654;</button>
+        <button class="abajo" data-eje="av" data-val="-100">&#9660;</button>
+      </div>
+      <div class="lat">
+        Horizontal: <b id="latv">0</b>
+        <input type="range" id="sl" min="-100" max="100" step="5" value="0">
+      </div>
+    </div>
+
+    <div class="card info">
+      <span>Meta</span><span id="iMeta">-</span>
+      <span>Base a</span><span id="iDist">-</span>
+      <span>Accion</span><span id="iAccion">-</span>
+      <span>Tiempo</span><span id="iTiempo">-</span>
+      <span>Lineas</span><span id="iLineas">-</span>
+    </div>
+
+    <div class="card acciones">
+      <button class="parar" onclick="parar()">PARAR</button>
+      <button onclick="modo('auto')">Reiniciar</button>
+      <button onclick="pedir('/calibrar_suelo').then(msg)">Calibrar suelo</button>
+      <button onclick="pedir('/bloquear_exposicion').then(msg)">Bloquear exposicion</button>
+      <button onclick="pedir('/liberar_exposicion').then(msg)">Exposicion auto</button>
+      <button onclick="pedir('/reset_encoders').then(msg)">Encoders a 0</button>
+    </div>
+  </aside>
+</div>
+
+<script>
+  const $ = id => document.getElementById(id);
+  let manual = false;
+  const est = {av: 0, lat: 0, giro: 0};
+  let ultimo = "0,0,0";
+  const sl = $('sl');
+
+  function msg(t) {
+    const el = $('toast');
+    el.textContent = t; el.style.display = t ? 'block' : 'none';
+    clearTimeout(msg.t); msg.t = setTimeout(() => { el.style.display = 'none'; }, 4000);
+  }
+  function pedir(ruta) { return fetch(ruta).then(r => r.text()).catch(() => 'Error de conexion'); }
+  function modo(m) { soltarTodo(false); pedir(m === 'manual' ? '/manual' : '/reiniciar').then(msg); }
+  function parar() { soltarTodo(false); ultimo = "0,0,0"; pedir('/parar').then(msg); }
+
+  // ---- Estado y encoders (se actualizan 4 veces por segundo) ----
+  function clase(e) {
+    if (e.startsWith('NAVEGANDO')) return 'verde';
+    if (e.startsWith('OBSTACULO') || e.startsWith('DETENIDO')) return 'rojo';
+    if (e.startsWith('BUSCANDO') || e.startsWith('EN_ESTACION')) return 'naranja';
+    if (e.startsWith('TERMINADO')) return 'azul';
+    if (e.startsWith('MANUAL')) return 'violeta';
+    return 'gris';
+  }
+  const fmt = (v, d) => (v === null || v === undefined) ? '-' : v.toFixed(d);
+  function actualizar() {
+    fetch('/estado').then(r => r.json()).then(d => {
+      manual = (d.modo === 'manual');
+      document.body.classList.toggle('manual', manual);
+      $('bMan').classList.toggle('activo', manual);
+      $('bAuto').classList.toggle('activo', !manual);
+      $('chipEstado').textContent = d.estado;
+      $('chipEstado').className = 'chip ' + clase(d.estado);
+      const o = $('chipObst');
+      if (!d.suelo_ok) { o.textContent = 'Suelo sin calibrar'; o.className = 'chip gris'; }
+      else if (d.obstaculo) { o.textContent = 'OBSTACULO ~' + Math.round(d.obst_cm || 0) + ' cm'; o.className = 'chip rojo'; }
+      else if (d.obst_cm) { o.textContent = 'Obstaculo a ~' + Math.round(d.obst_cm) + ' cm'; o.className = 'chip naranja'; }
+      else { o.textContent = 'Camino libre'; o.className = 'chip verde'; }
+      $('chipEsp').textContent = d.esp_ok ? 'ESP32 OK' : 'ESP32 sin respuesta';
+      $('chipEsp').className = 'chip ' + (d.esp_ok ? 'verde' : 'rojo');
+      const c = $('chipCarga');
+      if (d.cargado === null) { c.textContent = 'Carga: sin sensor'; c.className = 'chip gris'; }
+      else if (d.cargado) { c.textContent = 'CARGADO'; c.className = 'chip verde'; }
+      else { c.textContent = 'SIN CARGA'; c.className = 'chip naranja'; }
+      $('iMeta').textContent = d.meta || 'ninguna (sigo el carril)';
+      $('iDist').textContent = (d.dist_meta_cm === null || d.dist_meta_cm === undefined)
+        ? '-' : '~' + Math.round(d.dist_meta_cm) + ' cm (' + d.tam_meta + ' px)';
+      const ll = $('llegada');
+      if (d.llego) { ll.textContent = 'LLEGUE A LA BASE: ' + d.meta + ' (detenido)'; ll.style.display = 'block'; }
+      else { ll.style.display = 'none'; }
+      $('iAccion').textContent = d.accion;
+      $('iTiempo').textContent = d.tiempo + ' s';
+      $('iLineas').textContent = d.lineas;
+      d.enc.forEach((e, i) => {
+        $('p' + i).textContent = e.pulsos;
+        $('c' + i).textContent = fmt(e.cm, 1) + ' cm';
+        $('v' + i).textContent = fmt(e.vel, 1) + ' cm/s';
+      });
+    }).catch(() => {
+      $('chipEsp').textContent = 'Sin conexion con Nika'; $('chipEsp').className = 'chip rojo';
+    });
+  }
+  setInterval(actualizar, 250); actualizar();
+
+  // ---- El tamano del d-pad se ajusta al espacio que quede libre ----
+  const cajaManual = document.querySelector('.manual');
+  function ajustar() {
+    const h = cajaManual.clientHeight - 18, w = cajaManual.clientWidth - 18;
+    const b = Math.max(30, Math.min(80, Math.floor(Math.min((h - 66 - 12) / 3, (w - 12) / 3))));
+    document.documentElement.style.setProperty('--b', b + 'px');
+  }
+  new ResizeObserver(ajustar).observe(cajaManual);
+  window.addEventListener('resize', ajustar);
+  ajustar();
+
+  // ---- Control manual continuo ----
+  function enviar() {
+    if (!manual) return;
+    const k = est.av + "," + est.lat + "," + est.giro;
+    if (k !== "0,0,0" || ultimo !== "0,0,0") {
+      pedir('/mover?av=' + est.av + '&lat=' + est.lat + '&giro=' + est.giro)
+        .then(t => { if (t !== 'ok') msg(t); });
+    }
+    ultimo = k;
+  }
+  setInterval(enviar, 100);
+
+  function soltarTodo(avisar) {
+    est.av = 0; est.lat = 0; est.giro = 0;
+    sl.value = 0; $('latv').textContent = 0;
+    document.querySelectorAll('[data-eje]').forEach(b => b.classList.remove('on'));
+    if (avisar) enviar();
+  }
+
+  // Flechas de la pantalla: mientras las mantienes, se mueve
+  document.querySelectorAll('[data-eje]').forEach(b => {
+    const eje = b.dataset.eje, val = parseInt(b.dataset.val);
+    const soltar = () => { if (est[eje] === val) { est[eje] = 0; b.classList.remove('on'); enviar(); } };
+    b.addEventListener('pointerdown', e => { e.preventDefault(); est[eje] = val; b.classList.add('on'); enviar(); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, soltar));
+  });
+
+  // Freno
+  $('freno').addEventListener('pointerdown', e => { e.preventDefault(); parar(); });
+
+  // Deslizador horizontal: al soltarlo vuelve a 0
+  sl.addEventListener('input', () => { est.lat = parseInt(sl.value); $('latv').textContent = sl.value; enviar(); });
+  const soltarSlider = () => { sl.value = 0; est.lat = 0; $('latv').textContent = 0; enviar(); };
+  ['pointerup', 'pointercancel', 'touchend', 'mouseup'].forEach(ev => sl.addEventListener(ev, soltarSlider));
+
+  // Teclado
+  const teclas = { ArrowUp: ['av', 100], ArrowDown: ['av', -100], ArrowLeft: ['giro', -100],
+                   ArrowRight: ['giro', 100], a: ['lat', -100], d: ['lat', 100] };
+  const buscar = e => teclas[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+  document.addEventListener('keydown', e => {
+    if (!manual || e.repeat) return;
+    if (e.key === ' ') { e.preventDefault(); parar(); return; }
+    const t = buscar(e);
+    if (t) { e.preventDefault(); est[t[0]] = t[1]; if (t[0] === 'lat') { sl.value = t[1]; $('latv').textContent = t[1]; } enviar(); }
+  });
+  document.addEventListener('keyup', e => {
+    const t = buscar(e);
+    if (t) { est[t[0]] = 0; if (t[0] === 'lat') { sl.value = 0; $('latv').textContent = 0; } enviar(); }
+  });
+  window.addEventListener('blur', () => soltarTodo(true));
+</script>
+</body>
+</html>

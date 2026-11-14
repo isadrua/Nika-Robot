@@ -1,0 +1,16 @@
+VALIDACION DE NIKA 800x600
+
+Resultado: 20 pruebas unittest correctas; compilacion de todos los modulos correcta.
+Comando (desde nika_modular): python3 -m unittest discover -s tests -v
+
+Incluye: conversion de resolucion y ganancias; perspectiva y distancias;
+recta y curva; distractores externos; confirmacion inicial y readquisicion;
+oclusiones breves/prolongadas; rechazo sin contaminar memoria; pares ambiguos;
+saturacion de candidatos; maniobra del tag 13; freno inmediato por perdida;
+objetos rojos y azules dentro del corredor detectados como obstaculos.
+
+Reproduccion offline: video sintetico de 12 fotogramas, salida 800x600,
+12 filas CSV y10 fotogramas con carril confirmado despues de 2 de adquisicion.
+No se ha ejecutado camara IMX219, GPIO, I2C, ESP32 ni motores.
+No hay grabaciones reales de la pista en el ZIP recibido.
+La calibracion convertida requiere verificar que no cambie el campo de vision.
