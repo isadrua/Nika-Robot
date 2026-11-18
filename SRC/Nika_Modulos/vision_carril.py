@@ -13,7 +13,7 @@ import numpy as np
 from config import (ROJO_1, ROJO_2, AZUL_CLARO, KERNEL, FUENTE, C_ROJO, C_CELESTE, C_VERDE, C_AZUL,
                     C_BLANCO, C_GRIS, C_MAGENTA, AREA_MINIMA, FRANJAS, ZONA_INICIO, ROJA_A_LA_DERECHA,
                     ROJA_MARGEN_IZQ_PX, IGNORAR_AZUL_EN_CURVA, COMPENSAR_CENTRO, CENTRO_A_FRENTE_CM,
-                    ANCHO_CARRIL_CM, FRANJAS_AJUSTE, ANCHO_MIN_PX, MIN_PX_UNA_LINEA, FILTRAR_BLOQUES,
+                    ANCHO_CARRIL_CM, FRANJAS_AJUSTE, PUNTOS_GUIA, ANCHO_MIN_PX, MIN_PX_UNA_LINEA, FILTRAR_BLOQUES,
                     GROSOR_MAX_PX, DEPURAR, AREA_MIN_ANALISIS, FILTRAR_FUERA_DE_PISTA, COMPUERTA_MARGEN_REL,
                     COMPUERTA_MARGEN_MIN_PX, COMPUERTA_FRAMES_PERDIDO, C_AMARILLO, LARGO_MIN_PX, SEPARACION_TOL,
                     COMPUERTA_DENTRO_MIN, COMPUERTA_MARGEN_CURVA, SEMI_RECHAZOS_REAPRENDER,
@@ -458,7 +458,7 @@ def _analizar(rojo, azul, ancho, alto, filtro):
         res["lineas"] = "solo roja"
     else:
         res["lineas"] = "solo azul"
-    cercanos = centros[-3:]                                   # las franjas mas cercanas al robot
+    cercanos = centros[-max(1, PUNTOS_GUIA):]                 # los PUNTOS_GUIA (3) puntos mas cercanos al robot
     res["error"] = sum(c for c, _ in cercanos) / len(cercanos) - ancho / 2.0
     res["error_camara"] = res["error"]                         # lo que ve la camara (punto adelante)
     if COMPENSAR_CENTRO:

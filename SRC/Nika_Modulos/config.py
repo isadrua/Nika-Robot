@@ -81,6 +81,9 @@ VELOCIDAD_CURVA_MIN = 40   # velocidad minima en curvas cerradas
 K_CURVA = 0.25             # % de velocidad que se quita por cada pixel de curva (rumbo)
 GANANCIA_LATERAL = 0.5     # % de desplazamiento lateral por cada pixel de desvio
 LATERAL_MAX = 40           # maximo desplazamiento lateral (%)
+GANANCIA_GIRO_RECTA = 0.30  # giro por pixel de curva cuando va en RECTA (rumbo menor que CURVA_ENTRAR_PX): el valor de siempre, para que centre bien
+ZONA_MUERTA_RUMBO_RECTA_PX = 12  # en recta, si la curva es menor que esto no gira (como antes). Dentro de una curva se usa ZONA_MUERTA_RUMBO_PX
+PUNTOS_GUIA = 3            # cuantos puntos guia (franjas validas MAS CERCANAS al robot) se promedian para el desvio del centro del carril
 GANANCIA_GIRO = 0.45       # % de giro por cada pixel de curva (rumbo). 0 = no sigue curvas girando
 GIRO_MAX = 50              # maximo giro (%)
 ZONA_MUERTA_PX = 20        # si el desvio es menor que esto, no corrige el desplazamiento
@@ -128,9 +131,10 @@ FALLOS_COMUNICACION = 5    # lecturas fallidas seguidas para dar por perdida a l
 # --- Tag 13: INDICACION OBLIGATORIA de desvio ---
 # Al confirmar el tag 13: si la orden es ir a las estaciones de DESCARGA 3 o 4, Nika DEBE girar a la
 # izquierda (aunque pierda el carril un momento). Si la orden es cualquier otra, sigue derecho.
-TAG_INDICACION = 13
+TAG_INDICACION = 6          # tag que obliga a girar a la izquierda cuando la orden es descarga 3 o 4 (solo indicacion; ya NO es una orden)
 TAG13_VENTANA = 10         # para reconocer el 13 se miran los ultimos N frames (el tag parpadea con el robot en movimiento)
-TAG13_MIN_VISTAS = 2       # basta verlo en este numero de esos frames (no tienen que ser seguidos) para reconocerlo
+TAG13_MIN_VISTAS = 1       # (solo para el texto del video) ya basta verlo UNA vez
+TAG13_MEMORIA_S = 2.0      # una vez visto el tag, cuenta como 'visto' durante estos segundos, aunque en ese momento Nika estuviera esquivando, buscando, etc.
 TAG13_IZQUIERDA_ESTACIONES = (4, 5)  # estaciones (descarga 3 y 4) para las que el 13 manda girar a la izquierda
 TAG13_PX_GIRAR = 0         # tamano (px) del tag 13 al que EMPIEZA el giro (lo ves en el video como 'tam xx px'). 0 = gira apenas lo confirma  <-- CALIBRAR
 TAG13_PERDIDA_RATIO = 0.5  # si el tag 13 desaparece (sale de la imagen) habiendo llegado a esta fraccion de TAG13_PX_GIRAR, gira igual
@@ -155,17 +159,17 @@ TAGS = {
     3: ("Estacion de descarga 2", "IDENTIFICACION"),
     4: ("Estacion de descarga 3", "IDENTIFICACION"),
     5: ("Estacion de descarga 4", "IDENTIFICACION"),
-    6: ("Ir a estacion de carga 1", "ORDEN"),
+    13: ("Ir a estacion de carga 1", "ORDEN"),
     7: ("Ir a estacion de carga 2", "ORDEN"),
     8: ("Ir a estacion de descarga 1", "ORDEN"),
     9: ("Ir a estacion de descarga 2", "ORDEN"),
     10: ("Ir a estacion de descarga 3", "ORDEN"),
     11: ("Ir a estacion de descarga 4", "ORDEN"),
-    13: ("Indicacion: descargas 3 y 4 a la izquierda", "INDICACION"),   # OBLIGATORIO: ver TAG_INDICACION abajo
+    6: ("Indicacion: descargas 3 y 4 a la izquierda", "INDICACION"),   # OBLIGATORIO: ver TAG_INDICACION abajo
 }
 # Cada orden apunta al tag de la estacion donde hay que llegar
 # Estaciones: 0-1 = carga 1-2 | 2-3 = descarga 1-2 | 4-5 = descarga 3-4
-ORDEN_A_ESTACION = {6: 0, 7: 1, 8: 2, 9: 3, 10: 4, 11: 5}
+ORDEN_A_ESTACION = {13: 0, 7: 1, 8: 2, 9: 3, 10: 4, 11: 5}
 
 # Colores (formato BGR)
 C_ROJO = (0, 0, 255)
