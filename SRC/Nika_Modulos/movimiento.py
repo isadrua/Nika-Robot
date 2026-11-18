@@ -10,7 +10,7 @@ import time
 
 from config import (VELOCIDAD_AUTO, VELOCIDAD_CURVA_MIN, K_CURVA, GANANCIA_LATERAL, GANANCIA_GIRO,
                     ZONA_MUERTA_PX, ZONA_MUERTA_RUMBO_PX, LATERAL_MAX, GIRO_MAX, SUAVIZADO,
-                    ABRIR_CURVA_PX, CURVA_SESGO_ROJA_PX, CURVA_ENTRAR_PX, CURVA_SALIR_PX, CURVA_FRAMES_ENTRAR,
+                    ABRIR_CURVA_PX, GIRO_MIN_CURVA, VELOCIDAD_MAX_CURVA, CURVA_SESGO_ROJA_PX, CURVA_ENTRAR_PX, CURVA_SALIR_PX, CURVA_FRAMES_ENTRAR,
                     CURVA_FRAMES_SALIR, PERIODO_CMD_S)
 from memoria import mem
 import comunicacion
@@ -92,9 +92,18 @@ def calcular_mando(info):
         error = error - mem.curva_dir * ABRIR_CURVA_PX * fuerza + CURVA_SESGO_ROJA_PX * fuerza
     lat = 0.0 if abs(error) < ZONA_MUERTA_PX else error * GANANCIA_LATERAL
     giro = 0.0 if abs(rumbo) < ZONA_MUERTA_RUMBO_PX else rumbo * GANANCIA_GIRO
+    if mem.modo_curva and GIRO_MIN_CURVA > 0:
+        # la camara ve la pista ANTES de que el robot llegue: al final de la curva ya ve recta
+        # adelante pero el robot todavia esta girando. Se mantiene un giro minimo en el sentido de
+        # la curva y se va quitando poco a poco mientras sale (segun los frames de recta).
+        resto = max(0.0, 1.0 - mem.recta_frames / float(CURVA_FRAMES_SALIR))
+        if abs(giro) < GIRO_MIN_CURVA * resto:
+            giro = mem.curva_dir * GIRO_MIN_CURVA * resto
     lat = limitar(lat, LATERAL_MAX)
     giro = limitar(giro, GIRO_MAX)
     av = max(VELOCIDAD_CURVA_MIN, VELOCIDAD_AUTO - K_CURVA * abs(rumbo))
+    if mem.modo_curva:
+        av = min(av, VELOCIDAD_MAX_CURVA)
     mem.lat_f = (1 - SUAVIZADO) * mem.lat_f + SUAVIZADO * lat
     mem.giro_f = (1 - SUAVIZADO) * mem.giro_f + SUAVIZADO * giro
     mem.av_f = (1 - SUAVIZADO) * mem.av_f + SUAVIZADO * av
