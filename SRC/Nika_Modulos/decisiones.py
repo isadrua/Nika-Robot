@@ -20,7 +20,7 @@ from config import (TAGS, ORDEN_A_ESTACION, ACEPTAR_NUEVAS_ORDENES, FRAMES_CONFI
                     CURVA_PERDIDA_S, TAG_PX_A_PARAR, FRAMES_TAG_PERDIDO, META_VENTANA, META_MIN_VISTAS,
                     META_PERDIDA_RATIO, TAG_INDICACION, TAG13_IZQUIERDA_ESTACIONES, TAG13_PX_GIRAR,
                     TAG13_PERDIDA_RATIO, TAG13_AVANCE, TAG13_GIRO, TAG13_GIRO_MIN_S, TAG13_GIRO_MAX_S,
-                    TAG13_FRAMES_OK, TAG13_ERROR_OK_PX)
+                    TAG13_FRAMES_OK, TAG13_ERROR_OK_PX, TAG13_VENTANA, TAG13_MIN_VISTAS)
 from memoria import mem
 from vision_tags import tag_a_cm
 import movimiento
@@ -65,17 +65,20 @@ def indicacion_13(info, confirmados, ahora):
     Estados de mem.t13:  None (no visto) -> "armado" (sabe que debe girar, espera el momento) ->
     "girando" (giro a ciegas minimo, luego hasta ver un carril estable) -> "hecho".
     Devuelve True si en este frame se encarga de mover (entonces el carril no se sigue)."""
+    tam = info["tags"].get(TAG_INDICACION)
+    mem.hist13.append(tam)                        # historial: el 13 se reconoce aunque parpadee
+    del mem.hist13[:-TAG13_VENTANA]
     if mem.t13 == "hecho":
         return False
-    tam = info["tags"].get(TAG_INDICACION)
+    vistas13 = sum(1 for t in mem.hist13 if t is not None)
 
     if mem.t13 is None:
-        if TAG_INDICACION not in confirmados:
+        if vistas13 < TAG13_MIN_VISTAS and TAG_INDICACION not in confirmados:
             return False
         if mem.meta is None:                      # sin orden no sabe a donde ir: lo anota y no actua
             if not mem.aviso13:
                 mem.aviso13 = True
-                print("Vi el tag 13 pero no tengo orden: sigo derecho")
+                print("Vi el tag 13 pero no tengo orden (debe leer antes un tag 6 a 11): sigo derecho")
             return False
         if mem.meta in TAG13_IZQUIERDA_ESTACIONES:
             mem.t13 = "armado"

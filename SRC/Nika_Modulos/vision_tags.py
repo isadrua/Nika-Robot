@@ -83,8 +83,13 @@ def dibujar_estado_meta(frame):
                  str(int(mem.ultimo_tam_meta)) + " (frena en " + str(int(TAG_PX_A_PARAR)) + ")")
         color = C_CELESTE
     cv2.putText(frame, texto, (10, 105), FUENTE, 0.5, color, 2)
+    vistas13 = sum(1 for t in mem.hist13 if t is not None)
     if mem.t13 is not None:
         t13 = {"armado": "ARMADO: giro a la izquierda al llegar", "girando": "GIRANDO a la izquierda",
                "hecho": "ya resuelto"}[mem.t13]
-        cv2.putText(frame, "Tag 13: " + t13, (10, 130), FUENTE, 0.5, C_AMARILLO, 2)
+    elif vistas13 > 0 and mem.meta is None:
+        t13 = "lo veo pero SIN ORDEN (primero un tag 6 a 11)"
+    else:
+        t13 = "no visto (lo veo en " + str(vistas13) + " de los ultimos frames)"
+    cv2.putText(frame, "Tag 13: " + t13, (10, 130), FUENTE, 0.5, C_AMARILLO, 2)
     return frame

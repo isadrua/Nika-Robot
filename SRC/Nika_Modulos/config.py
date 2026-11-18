@@ -79,10 +79,10 @@ VELOCIDAD_CURVA_MIN = 40   # velocidad minima en curvas cerradas
 K_CURVA = 0.25             # % de velocidad que se quita por cada pixel de curva (rumbo)
 GANANCIA_LATERAL = 0.5     # % de desplazamiento lateral por cada pixel de desvio
 LATERAL_MAX = 40           # maximo desplazamiento lateral (%)
-GANANCIA_GIRO = 0.30       # % de giro por cada pixel de curva (rumbo). 0 = no sigue curvas girando
-GIRO_MAX = 40              # maximo giro (%)
+GANANCIA_GIRO = 0.45       # % de giro por cada pixel de curva (rumbo). 0 = no sigue curvas girando
+GIRO_MAX = 50              # maximo giro (%)
 ZONA_MUERTA_PX = 20        # si el desvio es menor que esto, no corrige el desplazamiento
-ZONA_MUERTA_RUMBO_PX = 12  # si la curva es menor que esto, no gira
+ZONA_MUERTA_RUMBO_PX = 8  # si la curva es menor que esto, no gira
 SUAVIZADO = 0.6            # 0 a 1: que tan rapido sigue los cambios (menor = mas suave)
 PERIODO_CMD_S = 0.06       # cada cuanto se manda una orden continua a la ESP32
 FRAMES_PERDIDO = 6         # frames sin carril antes de frenar y buscar
@@ -127,6 +127,8 @@ FALLOS_COMUNICACION = 5    # lecturas fallidas seguidas para dar por perdida a l
 # Al confirmar el tag 13: si la orden es ir a las estaciones de DESCARGA 3 o 4, Nika DEBE girar a la
 # izquierda (aunque pierda el carril un momento). Si la orden es cualquier otra, sigue derecho.
 TAG_INDICACION = 13
+TAG13_VENTANA = 10         # para reconocer el 13 se miran los ultimos N frames (el tag parpadea con el robot en movimiento)
+TAG13_MIN_VISTAS = 2       # basta verlo en este numero de esos frames (no tienen que ser seguidos) para reconocerlo
 TAG13_IZQUIERDA_ESTACIONES = (4, 5)  # estaciones (descarga 3 y 4) para las que el 13 manda girar a la izquierda
 TAG13_PX_GIRAR = 0         # tamano (px) del tag 13 al que EMPIEZA el giro (lo ves en el video como 'tam xx px'). 0 = gira apenas lo confirma  <-- CALIBRAR
 TAG13_PERDIDA_RATIO = 0.5  # si el tag 13 desaparece (sale de la imagen) habiendo llegado a esta fraccion de TAG13_PX_GIRAR, gira igual
