@@ -104,8 +104,8 @@ def giro_por_tag(info, ahora):
         movimiento.frenar()
         mem.estado = "DETENIDO: no encontre la pista tras el giro"
         return True
-    movimiento.enviar_continuo(0, 0, -TAG13_GIRO, ahora)
-    mem.ultima_accion = "Tag %d: busco la pista a la izquierda" % mem.tag_giro_activo
+    movimiento.enviar_continuo(0, -TAG13_GIRO, 0, ahora)
+    mem.ultima_accion = "Tag %d: desplazamiento lateral izquierdo" % mem.tag_giro_activo
     return True
 
 
