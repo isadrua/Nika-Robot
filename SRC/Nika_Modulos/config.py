@@ -160,7 +160,7 @@ TAGS = {
     4: ("Estacion de descarga 3", "IDENTIFICACION"),
     5: ("Estacion de descarga 4", "IDENTIFICACION"),
     13: ("Ir a estacion de carga 1", "ORDEN"),
-    7: ("Ir a estacion de carga 2", "ORDEN"),
+    7: ("Giro obligatorio a la izquierda", "INDICACION"),
     8: ("Ir a estacion de descarga 1", "ORDEN"),
     9: ("Ir a estacion de descarga 2", "ORDEN"),
     10: ("Ir a estacion de descarga 3", "ORDEN"),
@@ -169,7 +169,7 @@ TAGS = {
 }
 # Cada orden apunta al tag de la estacion donde hay que llegar
 # Estaciones: 0-1 = carga 1-2 | 2-3 = descarga 1-2 | 4-5 = descarga 3-4
-ORDEN_A_ESTACION = {13: 0, 7: 1, 8: 2, 9: 3, 10: 4, 11: 5}
+ORDEN_A_ESTACION = {13: 0, 8: 2, 9: 3, 10: 4, 11: 5}
 
 # Colores (formato BGR)
 C_ROJO = (0, 0, 255)
