@@ -145,21 +145,6 @@ TAG13_GIRO_MAX_S = 4.0     # si en este tiempo no encuentra el carril, deja de g
 TAG13_FRAMES_OK = 5        # frames seguidos viendo un carril centrado para dar el giro por terminado
 TAG13_ERROR_OK_PX = 120    # el carril nuevo cuenta si su desvio es menor que esto (px)
 
-# --- Giro por tag (6 y 7): curva AVANZANDO, sin girar sobre su propio eje ---
-# Cada tag tiene su propio ajuste (un numero por tag). Dos formas de disparar la curva:
-#   * Tag SIN entrada en TAG_GIRO_RETRASO_S (el 6): gira cuando el tag mide TAG_GIRO_PX px (0 = apenas lo ve).
-#   * Tag CON entrada en TAG_GIRO_RETRASO_S (el 7): sigue avanzando hasta DEJAR DE VERLO (se acerco tanto que
-#     salio de la imagen) y empieza a girar RETRASO segundos despues de perderlo. TAG_GIRO_PX es entonces
-#     el tamano minimo que debio alcanzar antes de perderse (si se pierde mas chico, era un parpadeo y lo ignora).
-TAG_GIRO_PX = {6: 0, 7: 60}             # <-- CALIBRAR el 7: mira en el video el mayor 'tam xx px' que alcanza antes de desaparecer y pon algo un poco menor
-TAG_GIRO_RETRASO_S = {7: 0.5}           # segundos que sigue avanzando DESPUES de dejar de ver el tag, antes de girar. Mas = gira mas tarde/mas cerca
-TAG_GIRO_MEMORIA_S = 1.5                # si el tag parpadea (deja de verse), sigue 'armado' este tiempo (debe ser MAYOR que cualquier RETRASO)
-VELOCIDAD_APROX_TAG = 45                # velocidad maxima mientras se acerca a un tag de giro (ya lo vio pero aun no empieza la curva)
-TAG_GIRO_AVANCE = {6: 45, 7: 50}        # velocidad de avance DURANTE la curva (%). Nunca se queda quieto
-TAG_GIRO_ROT = {6: 28, 7: 40}           # giro a la izquierda durante la curva (%). Mayor = curva mas cerrada. Mantenlo menor que el avance - 5 (ej. avance 50 -> giro max 45)
-TAG_GIRO_MIN_S = {6: 1.0, 7: 2.0}       # la curva dura AL MENOS esto (s), ignorando el carril. Si gira poco, sube este numero
-TAG_GIRO_RAMPA_S = 0.4                  # segundos que tarda el giro en llegar a su valor completo (evita el tiron al empezar). 0 = sin rampa
-
 # --- Final de carrera (sensor de carga) ---
 PIN_FINAL_CARRERA = 18     # GPIO18 = pin fisico 12 (el otro terminal va a GND)
 CARGADO_AL_PRESIONAR = True  # True: presionado = CARGADO. Si te sale al reves, ponlo en False

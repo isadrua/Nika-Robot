@@ -54,8 +54,6 @@ class Memoria:
         self.frames_sin13 = 0
         self.frames_ok13 = 0
         self.aviso13 = False
-        self.armado_tam = {}            # tags de giro (6, 7) ya vistos pero que aun no empiezan la curva: id -> mayor tamano visto (px)
-        self.armado_t = {}              # id -> ultima vez (hora) que se vio
         self.frames_ok = 0
         self.perdido_frames = 0
         self.t_ref = 0.0
