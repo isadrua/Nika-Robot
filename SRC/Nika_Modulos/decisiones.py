@@ -20,7 +20,7 @@ from config import (TAGS, ORDEN_A_ESTACION, ACEPTAR_NUEVAS_ORDENES, FRAMES_CONFI
                     CURVA_PERDIDA_S, TAG_PX_A_PARAR, FRAMES_TAG_PERDIDO, META_VENTANA, META_MIN_VISTAS,
                     META_PERDIDA_RATIO, TAG_INDICACION, TAG13_IZQUIERDA_ESTACIONES, TAG13_PX_GIRAR,
                     TAG13_PERDIDA_RATIO, TAG13_AVANCE, TAG13_GIRO, TAG13_GIRO_MIN_S, TAG13_GIRO_MAX_S,
-                    TAG13_FRAMES_OK, TAG13_ERROR_OK_PX, TAG13_VENTANA, TAG13_MIN_VISTAS)
+                    TAG13_FRAMES_OK, TAG13_ERROR_OK_PX, TAG13_VENTANA, TAG13_MEMORIA_S)
 from memoria import mem
 from vision_tags import tag_a_cm
 import movimiento
@@ -32,6 +32,13 @@ import movimiento
 def actualizar_tags(vistos):
     """Solo cree en un tag cuando lo ve varios frames. Un frame sin verlo NO borra lo acumulado
     (resta 1), porque con el robot en movimiento los tags parpadean. Devuelve los ids confirmados."""
+    # El tag de indicacion se anota en CADA frame, en cualquier estado (navegando, esquivando, etc.)
+    # y basta verlo UNA vez: asi no se pierde aunque la camara lo vea apenas un instante.
+    tam13 = vistos.get(TAG_INDICACION)
+    mem.hist13.append(tam13)
+    del mem.hist13[:-TAG13_VENTANA]
+    if tam13 is not None:
+        mem.visto13_t = time.time()
     contador = mem.contador_tags
     tope = FRAMES_CONFIRMAR_TAG + 3
     for id_tag in list(contador):
@@ -58,77 +65,48 @@ def leer_ordenes(confirmados):
                 print("Orden recibida:", TAGS[id_tag][0])
 
 
-def indicacion_13(info, confirmados, ahora):
-    """Tag 13 = indicacion OBLIGATORIA de como llegar.
-       - orden a descarga 3 o 4 -> al detectarlo DEBE girar a la izquierda, aunque pierda el carril.
-       - orden a descarga 1 o 2 (o carga) -> sigue derecho.
-    Estados de mem.t13:  None (no visto) -> "armado" (sabe que debe girar, espera el momento) ->
-    "girando" (giro a ciegas minimo, luego hasta ver un carril estable) -> "hecho".
-    Devuelve True si en este frame se encarga de mover (entonces el carril no se sigue)."""
-    tam = info["tags"].get(TAG_INDICACION)
-    mem.hist13.append(tam)                        # historial: el 13 se reconoce aunque parpadee
-    del mem.hist13[:-TAG13_VENTANA]
-    if mem.t13 == "hecho":
+def giro_por_tag(info, ahora):
+    vistos = info["tags"]
+    for tag in list(mem.ultimo_giro_tag):
+        if tag in vistos:
+            mem.ultimo_giro_tag[tag] = ahora
+        elif tag != mem.tag_giro_activo and ahora - mem.ultimo_giro_tag[tag] >= 2.0:
+            del mem.ultimo_giro_tag[tag]
+    if mem.tag_giro_activo is None:
+        for tag in (7, TAG_INDICACION):
+            if tag not in vistos or tag in mem.ultimo_giro_tag:
+                continue
+            if tag == TAG_INDICACION and mem.meta not in TAG13_IZQUIERDA_ESTACIONES:
+                continue
+            mem.tag_giro_activo = tag
+            mem.ultimo_giro_tag[tag] = ahora
+            mem.t13 = "girando"
+            mem.t13_inicio = ahora
+            mem.frames_ok13 = 0
+            mem.t_ult_envio = 0.0
+            mem.ultima_curva = -1
+            break
+        else:
+            return False
+    dt = ahora - mem.t13_inicio
+    centrado = dt >= TAG13_GIRO_MIN_S and info["carril"] and abs(info["error"]) < TAG13_ERROR_OK_PX
+    mem.frames_ok13 = mem.frames_ok13 + 1 if centrado else 0
+    if mem.frames_ok13 >= TAG13_FRAMES_OK:
+        mem.ultimo_giro_tag[mem.tag_giro_activo] = ahora
+        mem.tag_giro_activo = None
+        mem.t13 = "hecho"
+        mem.estado = "NAVEGANDO"
+        mem.perdido_frames = 0
+        mem.lat_f = mem.giro_f = 0.0
+        mem.t_perdido_curva = None
         return False
-    vistas13 = sum(1 for t in mem.hist13 if t is not None)
-
-    if mem.t13 is None:
-        if vistas13 < TAG13_MIN_VISTAS and TAG_INDICACION not in confirmados:
-            return False
-        if mem.meta is None:                      # sin orden no sabe a donde ir: lo anota y no actua
-            if not mem.aviso13:
-                mem.aviso13 = True
-                print("Vi el tag 13 pero no tengo orden (debe leer antes un tag 6 a 11): sigo derecho")
-            return False
-        if mem.meta in TAG13_IZQUIERDA_ESTACIONES:
-            mem.t13 = "armado"
-            mem.tam13_max = 0.0
-            mem.frames_sin13 = 0
-            mem.lado_estaciones = "izquierda"
-            mem.ultima_accion = "13: debo girar a la izquierda"
-            print("Tag 13: mi orden es", TAGS[mem.meta][0], "-> giro a la izquierda")
-        else:
-            mem.t13 = "hecho"
-            mem.ultima_accion = "13: sigo derecho"
-            print("Tag 13: mi orden es", TAGS[mem.meta][0], "-> sigo derecho")
-            return False
-
-    if mem.t13 == "armado":
-        if tam is not None:
-            mem.tam13_max = max(mem.tam13_max, tam)
-            mem.frames_sin13 = 0
-        else:
-            mem.frames_sin13 += 1
-        ya = (TAG13_PX_GIRAR <= 0
-              or (tam is not None and tam >= TAG13_PX_GIRAR)
-              or (tam is None and mem.tam13_max >= TAG13_PERDIDA_RATIO * TAG13_PX_GIRAR
-                  and mem.frames_sin13 >= FRAMES_TAG_PERDIDO))
-        if not ya:
-            return False                          # todavia lejos del punto de giro: sigue el carril normal
-        mem.t13 = "girando"
-        mem.t13_inicio = ahora
-        mem.frames_ok13 = 0
-        mem.ultima_curva = -1                     # si pierde el carril, lo busca primero hacia la izquierda
-        print("Tag 13: empiezo el giro a la izquierda")
-
-    if mem.t13 == "girando":
-        dt = ahora - mem.t13_inicio
-        centrado = info["carril"] and abs(info["error"]) < TAG13_ERROR_OK_PX
-        mem.frames_ok13 = mem.frames_ok13 + 1 if centrado else 0
-        if (dt >= TAG13_GIRO_MIN_S and mem.frames_ok13 >= TAG13_FRAMES_OK) or dt >= TAG13_GIRO_MAX_S:
-            encontro = mem.frames_ok13 >= TAG13_FRAMES_OK
-            mem.t13 = "hecho"
-            mem.perdido_frames = 0
-            mem.lat_f = 0.0
-            mem.giro_f = 0.0
-            mem.t_perdido_curva = None
-            mem.ultima_accion = "13: giro terminado" + ("" if encontro else " (sin carril: busco a la izquierda)")
-            print("Tag 13: giro terminado", "(carril encontrado)" if encontro else "(no vi carril: paso a buscarlo)")
-            return False                          # este frame ya sigue el carril (o lo pierde y busca hacia la izquierda)
-        movimiento.enviar_continuo(TAG13_AVANCE, 0, -TAG13_GIRO, ahora)
-        mem.ultima_accion = "13: giro obligatorio a la izquierda (%.1f s)" % dt
+    if dt >= max(TAG13_GIRO_MAX_S, BUSQUEDA_MAX_S):
+        movimiento.frenar()
+        mem.estado = "DETENIDO: no encontre la pista tras el giro"
         return True
-    return False
+    movimiento.enviar_continuo(0, -TAG13_GIRO, 0, ahora)
+    mem.ultima_accion = "Tag %d: desplazamiento lateral izquierdo" % mem.tag_giro_activo
+    return True
 
 
 def llegar_a_meta(motivo):
@@ -254,6 +232,8 @@ def decidir(info, confirmados):
     if mem.estado == "BUSCANDO":
         if hay_obstaculo_ahora(ahora):
             return
+        if giro_por_tag(info, ahora):
+            return
         if info["carril"]:
             movimiento.frenar()
             mem.perdido_frames = 0
@@ -284,10 +264,10 @@ def decidir(info, confirmados):
         leer_ordenes(confirmados)
         if hay_obstaculo_ahora(ahora):
             return
+        if giro_por_tag(info, ahora):
+            return
         if revisar_estaciones(info, confirmados, ahora):
             return
-        if indicacion_13(info, confirmados, ahora):
-            return                      # giro obligatorio del tag 13 (no mira el carril)
         if info["carril"]:
             mem.perdido_frames = 0
             mem.t_perdido_curva = None

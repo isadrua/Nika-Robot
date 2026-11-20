@@ -44,7 +44,10 @@ class Memoria:
         self.estado = "ESPERANDO"
         self.meta = None                # id del tag de la estacion a la que debe llegar
         self.lado_estaciones = None     # "izquierda" cuando el tag 13 mando girar a la izquierda
+        self.visto13_t = 0.0            # ultima vez (hora) que la camara vio el tag de indicacion
         self.hist13 = []                # tamano del tag 13 en los ultimos frames (None = no se vio)
+        self.tag_giro_activo = None
+        self.ultimo_giro_tag = {}
         self.t13 = None                 # tag 13: None = no visto | "armado" | "girando" | "hecho"
         self.t13_inicio = 0.0
         self.tam13_max = 0.0

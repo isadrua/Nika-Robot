@@ -7,7 +7,7 @@ y mide su tamano en pixeles (mas grande = mas cerca). Tambien los dibuja con su 
 import cv2
 import numpy as np
 
-from config import (TAGS, FAMILIAS_ACTIVAS, TAG_MIN_PX, PARAR_A_CM, TAG_PX_A_PARAR, META_VENTANA,
+from config import (TAG_INDICACION, TAGS, FAMILIAS_ACTIVAS, TAG_MIN_PX, PARAR_A_CM, TAG_PX_A_PARAR, META_VENTANA,
                     FUENTE, C_VERDE, C_NARANJA, C_AZUL, C_GRIS, C_CELESTE, C_AMARILLO)
 from memoria import mem
 
@@ -72,7 +72,7 @@ def dibujar_estado_meta(frame):
     if mem.meta is None:
         estaciones = [i for i in mem.ultimo_info.get("tags", {}) if 0 <= i <= 5]
         if estaciones:
-            texto = "VEO la estacion " + str(estaciones[0]) + " pero SIN ORDEN: primero debe leer un tag 6 a 11"
+            texto = "VEO la estacion " + str(estaciones[0]) + " pero SIN ORDEN: primero debe leer una orden (tag 13 o 7 a 11)"
         else:
             texto = "SIN ORDEN: no sabe a que estacion ir (debe leer un tag 6 a 11)"
         color = C_GRIS
@@ -88,8 +88,8 @@ def dibujar_estado_meta(frame):
         t13 = {"armado": "ARMADO: giro a la izquierda al llegar", "girando": "GIRANDO a la izquierda",
                "hecho": "ya resuelto"}[mem.t13]
     elif vistas13 > 0 and mem.meta is None:
-        t13 = "lo veo pero SIN ORDEN (primero un tag 6 a 11)"
+        t13 = "lo veo pero SIN ORDEN (primero una orden: tag 13 o 7 a 11)"
     else:
         t13 = "no visto (lo veo en " + str(vistas13) + " de los ultimos frames)"
-    cv2.putText(frame, "Tag 13: " + t13, (10, 130), FUENTE, 0.5, C_AMARILLO, 2)
+    cv2.putText(frame, "Tag " + str(TAG_INDICACION) + ": " + t13, (10, 130), FUENTE, 0.5, C_AMARILLO, 2)
     return frame
