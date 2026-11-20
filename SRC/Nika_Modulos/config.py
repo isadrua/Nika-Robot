@@ -32,6 +32,22 @@ ZONA_INICIO = 0.30         # ignora el 30% de arriba de la imagen
 ROJA_A_LA_DERECHA = True   # True = la roja de MI carril esta a la derecha de la azul (la roja del otro carril se ignora)
 ROJA_MARGEN_IZQ_PX = 60    # sin ver la azul, solo cuenta la roja que esta a la derecha de (centro de la imagen - esto)
 
+# --- Mejoras para NO PERDER la pista (nuevas) ---
+# 1) Color con "histeresis": un pixel muy rojo/azul (rango normal, de abajo) SIEMPRE cuenta. Ademas, los pixeles
+#    algo mas apagados (sombra, mucha luz, lejos) tambien cuentan SI estan pegados a un pedazo fuerte de la misma linea.
+#    Asi la linea no se "corta" cuando pasa por una sombra o un reflejo, y no se cuelan colores raros sueltos.
+USAR_HISTERESIS_COLOR = True   # False = como antes (solo el rango normal)
+ROJO_DEBIL_1 = (np.array([0, 100, 60]), np.array([10, 255, 255]))
+ROJO_DEBIL_2 = (np.array([170, 110, 60]), np.array([180, 255, 255]))
+AZUL_DEBIL = (np.array([90, 80, 60]), np.array([114, 255, 255]))
+# 2) Limpieza de la mascara mas fina: antes el "pincel" de 5x5 borraba las lineas lejanas (delgadas). Ahora se limpia
+#    con uno de 3x3 y se cierran los huecos a lo largo de la linea con uno vertical.
+KERNEL_FINO = np.ones((3, 3), np.uint8)
+KERNEL_UNIR_V = np.ones((9, 3), np.uint8)
+# 3) En CURVA (la azul se ignora) la roja puede irse mucho hacia el lado: se deja buscar mas a la izquierda y se acepta un salto mayor
+ROJA_MARGEN_IZQ_CURVA_PX = 220   # como ROJA_MARGEN_IZQ_PX pero solo dentro de una curva (antes la roja de una curva a la IZQUIERDA se cortaba)
+SALTO_MAX_CURVA_PX = 140         # como SALTO_MAX_PX pero dentro de una curva
+
 # --- Filtro de AGENTES EXTERNOS (medias rojas, zapatos azules... fuera de la pista) ---
 # No borra pixeles: en cada franja separa lo rojo y lo azul en GRUPOS y elige cuales son las lineas
 # de MI carril (la azul con la roja inmediatamente a su derecha, a la separacion aprendida).
@@ -73,7 +89,7 @@ CENTRO_A_FRENTE_CM = 12    # distancia del centro fisico del robot a su frente (
 ANCHO_CARRIL_CM = 33       # distancia entre la linea roja y la azul = ancho de tu carril (cm)  <-- MEDIR
 FRANJAS_AJUSTE = 4         # cuantas franjas cercanas usa para proyectar el carril hacia el centro del robot
 ANCHO_MIN_PX = 40          # separacion minima entre roja y azul para creer que son las dos lineas
-MIN_PX_UNA_LINEA = 120     # pixeles minimos para seguir el carril con UNA sola linea
+MIN_PX_UNA_LINEA = 80      # pixeles minimos para seguir el carril con UNA sola linea
 
 # --- Navegacion automatica CONTINUA (porcentajes de la velocidad calibrada) ---
 VELOCIDAD_AUTO = 70        # velocidad de avance en recta (0-100)
@@ -90,7 +106,7 @@ ZONA_MUERTA_PX = 20        # si el desvio es menor que esto, no corrige el despl
 ZONA_MUERTA_RUMBO_PX = 8  # si la curva es menor que esto, no gira
 SUAVIZADO = 0.6            # 0 a 1: que tan rapido sigue los cambios (menor = mas suave)
 PERIODO_CMD_S = 0.06       # cada cuanto se manda una orden continua a la ESP32
-FRAMES_PERDIDO = 6         # frames sin carril antes de frenar y buscar
+FRAMES_PERDIDO = 10        # frames sin carril antes de frenar y buscar
 VELOCIDAD_BUSQUEDA = 40    # velocidad del giro cuando busca el carril
 BUSQUEDA_FASE1_S = 2.0     # segundos girando hacia el primer lado
 BUSQUEDA_MAX_S = 6.0       # segundos de busqueda antes de rendirse
@@ -143,25 +159,25 @@ TAG13_PERDIDA_RATIO = 0.5  # si el tag 13 desaparece (sale de la imagen) habiend
 TAG13_AVANCE = 40          # velocidad mientras gira (0 = gira en el lugar; con avance, TAG13_GIRO no debe pasar de AVANCE-5)
 TAG13_GIRO = 35            # fuerza del giro a la izquierda (%)
 TAG13_GIRO_MIN_S = 1.0     # el giro dura AL MENOS esto, ignorando el carril (evita volver a enganchar el carril viejo)  <-- CALIBRAR
-TAG13_GIRO_MAX_S = 4.0     # si en este tiempo no encuentra el carril, deja de girar a ciegas y pasa a buscarlo (primero a la izquierda)
+TAG13_GIRO_MAX_S = 6.0     # si en este tiempo no encuentra el carril, deja de girar a ciegas y pasa a buscarlo (primero a la izquierda)
 TAG13_FRAMES_OK = 5        # frames seguidos viendo un carril centrado para dar el giro por terminado
 TAG13_ERROR_OK_PX = 120    # el carril nuevo cuenta si su desvio es menor que esto (px)
 
-GIRO_TAG_NUEVO = False   # True = giro por tag nuevo (curva avanzando). False = el de tu V7 original (para comparar si algo empeoro)
+GIRO_TAG_NUEVO = True   # True = giro por tag nuevo (curva avanzando). False = el de tu V7 original (para comparar si algo empeoro)
 # --- Giro por tag (6 y 7): curva AVANZANDO, sin girar sobre su propio eje ---
 # Cada tag tiene su propio ajuste (un numero por tag). Dos formas de disparar la curva:
 #   * Tag SIN entrada en TAG_GIRO_RETRASO_S (el 6): gira cuando el tag mide TAG_GIRO_PX px (0 = apenas lo ve).
 #   * Tag CON entrada en TAG_GIRO_RETRASO_S (el 7): sigue avanzando hasta DEJAR DE VERLO (se acerco tanto que
 #     salio de la imagen) y empieza a girar RETRASO segundos despues de perderlo. TAG_GIRO_PX es entonces
 #     el tamano minimo que debio alcanzar antes de perderse (si se pierde mas chico, era un parpadeo y lo ignora).
-TAG_GIRO_PX = {6: 0, 7: 60}             # <-- CALIBRAR el 7: mira en el video el mayor 'tam xx px' que alcanza antes de desaparecer y pon algo un poco menor
-TAG_GIRO_RETRASO_S = {7: 0.5}           # segundos que sigue avanzando DESPUES de dejar de ver el tag, antes de girar. Mas = gira mas tarde/mas cerca
+TAG_GIRO_PX = {6: 40, 7: 60}             # <-- CALIBRAR el 7: mira en el video el mayor 'tam xx px' que alcanza antes de desaparecer y pon algo un poco menor
+TAG_GIRO_RETRASO_S = {6: 0.4, 7: 0.5}           # segundos que sigue avanzando DESPUES de dejar de ver el tag, antes de girar. Mas = gira mas tarde/mas cerca
 TAG_GIRO_MEMORIA_S = 1.5                # si el tag parpadea (deja de verse), sigue 'armado' este tiempo (debe ser MAYOR que cualquier RETRASO)
 VELOCIDAD_APROX_TAG = 45                # velocidad maxima mientras se acerca a un tag de giro (ya lo vio pero aun no empieza la curva)
-TAG_GIRO_AVANCE = {6: 45, 7: 50}        # velocidad de avance DURANTE la curva (%). Nunca se queda quieto
-TAG_GIRO_ROT = {6: 28, 7: 40}           # giro a la izquierda durante la curva (%). Mayor = curva mas cerrada. Mantenlo menor que el avance - 5 (ej. avance 50 -> giro max 45)
-TAG_GIRO_MIN_S = {6: 1.0, 7: 2.0}       # la curva dura AL MENOS esto (s), ignorando el carril. Si gira poco, sube este numero
-TAG_GIRO_RAMPA_S = 0.4                  # segundos que tarda el giro en llegar a su valor completo (evita el tiron al empezar). 0 = sin rampa
+TAG_GIRO_AVANCE = {6: 55, 7: 55}        # velocidad de avance DURANTE la curva (%). Nunca se queda quieto
+TAG_GIRO_ROT = {6: 18, 7: 22}           # giro a la izquierda durante la curva (%). Mayor = curva mas cerrada. Mantenlo menor que el avance - 5 (ej. avance 50 -> giro max 45)
+TAG_GIRO_MIN_S = {6: 1.6, 7: 3.5}       # la curva dura AL MENOS esto (s), ignorando el carril. Si gira poco, sube este numero
+TAG_GIRO_RAMPA_S = 0.6                  # segundos que tarda el giro en llegar a su valor completo (evita el tiron al empezar). 0 = sin rampa
 
 # --- Final de carrera (sensor de carga) ---
 PIN_FINAL_CARRERA = 18     # GPIO18 = pin fisico 12 (el otro terminal va a GND)

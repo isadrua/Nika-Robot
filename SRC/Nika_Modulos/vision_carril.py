@@ -18,7 +18,9 @@ from config import (ROJO_1, ROJO_2, AZUL_CLARO, KERNEL, FUENTE, C_ROJO, C_CELEST
                     COMPUERTA_MARGEN_MIN_PX, COMPUERTA_FRAMES_PERDIDO, C_AMARILLO, LARGO_MIN_PX, SEPARACION_TOL,
                     COMPUERTA_DENTRO_MIN, COMPUERTA_MARGEN_CURVA, SEMI_RECHAZOS_REAPRENDER,
                     FILTRO_AGENTES, FILTRO_FALLBACK, CLUSTER_GAP_PX, ANCHO_LINEA_TOL, SEP_PAR_TOL,
-                    SALTO_MAX_PX, PRIOR_FRAMES_MAX, SEP_PAR_TOL_PEGADO)
+                    SALTO_MAX_PX, PRIOR_FRAMES_MAX, SEP_PAR_TOL_PEGADO,
+                    USAR_HISTERESIS_COLOR, ROJO_DEBIL_1, ROJO_DEBIL_2, AZUL_DEBIL, KERNEL_FINO, KERNEL_UNIR_V,
+                    ROJA_MARGEN_IZQ_CURVA_PX, SALTO_MAX_CURVA_PX)
 from memoria import mem
 from camara import fila_a_cm, HORIZ_Y
 
@@ -28,8 +30,29 @@ from camara import fila_a_cm, HORIZ_Y
 # =====================================================================
 def limpiar(mascara):
     """Quita puntitos sueltos (OPEN) y tapa huecos pequenos (CLOSE)."""
-    mascara = cv2.morphologyEx(mascara, cv2.MORPH_OPEN, KERNEL)
-    return cv2.morphologyEx(mascara, cv2.MORPH_CLOSE, KERNEL)
+    mascara = cv2.morphologyEx(mascara, cv2.MORPH_OPEN, KERNEL_FINO)     # 3x3: ya no borra las lineas lejanas (delgadas)
+    mascara = cv2.morphologyEx(mascara, cv2.MORPH_CLOSE, KERNEL)
+    return cv2.morphologyEx(mascara, cv2.MORPH_CLOSE, KERNEL_UNIR_V)     # une cortes a lo largo de la linea
+
+
+def mascara_color(hsv, rangos_fuertes, rangos_debiles):
+    """Mascara de un color con histeresis: lo fuerte siempre cuenta; lo apagado (sombra, reflejo, lejos)
+    solo cuenta si esta pegado a algo fuerte. Asi una linea en sombra no se corta."""
+    fuerte = cv2.inRange(hsv, *rangos_fuertes[0])
+    for r in rangos_fuertes[1:]:
+        fuerte |= cv2.inRange(hsv, *r)
+    if not USAR_HISTERESIS_COLOR:
+        return fuerte
+    debil = fuerte.copy()
+    for r in rangos_debiles:
+        debil |= cv2.inRange(hsv, *r)
+    n, etiquetas = cv2.connectedComponents(debil, connectivity=8)
+    if n <= 1:
+        return fuerte
+    buenas = np.zeros(n, bool)
+    buenas[np.unique(etiquetas[fuerte > 0])] = True      # manchas debiles que contienen algo fuerte
+    buenas[0] = False                                      # la etiqueta 0 es el fondo
+    return buenas[etiquetas].astype(np.uint8) * 255
 
 
 def quitar_bloques(mascara):
@@ -69,8 +92,8 @@ def quitar_manchas_chicas(mascara):
 def segmentar(frame):
     """Devuelve un diccionario con las mascaras rojo/azul ya limpias y lo que se descarto."""
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
-    rojo = limpiar(cv2.inRange(hsv, *ROJO_1) | cv2.inRange(hsv, *ROJO_2))
-    azul = limpiar(cv2.inRange(hsv, *AZUL_CLARO))
+    rojo = limpiar(mascara_color(hsv, (ROJO_1, ROJO_2), (ROJO_DEBIL_1, ROJO_DEBIL_2)))
+    azul = limpiar(mascara_color(hsv, (AZUL_CLARO,), (AZUL_DEBIL,)))
     rojo, bloques_r, grosor_r = quitar_bloques(rojo)    # quita robots/objetos gruesos rojos
     azul, bloques_a, grosor_a = quitar_bloques(azul)    # quita el robot azul y cosas gruesas azules
     rojo = quitar_manchas_chicas(rojo)                  # quita puntitos y objetos pequenos sueltos
@@ -294,7 +317,8 @@ def _mejor_solo(grupos, color, i):
     previo = (mem.prev_xr if color == "roja" else mem.prev_xa)[i]
     if previo is not None:
         g = min(grupos, key=lambda g: abs(g["x"] - previo))
-        return g if abs(g["x"] - previo) <= SALTO_MAX_PX else None
+        salto = SALTO_MAX_CURVA_PX if mem.modo_curva else SALTO_MAX_PX
+        return g if abs(g["x"] - previo) <= salto else None
     return min(grupos, key=lambda g: g["x"]) if color == "roja" else max(grupos, key=lambda g: g["x"])
 
 
@@ -338,7 +362,8 @@ def _elegir_franja(rojo, azul, y1, y2, i, ancho, ys):
         # 2) Una sola linea (curva, linea tapada...) o un par que no cuadra
         g_a = _mejor_solo(ga, "azul", i)
         if ROJA_A_LA_DERECHA:
-            x_min = (g_a["x"] + ANCHO_MIN_PX // 2) if g_a is not None else (ancho // 2 - ROJA_MARGEN_IZQ_PX)
+            margen_izq = ROJA_MARGEN_IZQ_CURVA_PX if mem.modo_curva else ROJA_MARGEN_IZQ_PX
+            x_min = (g_a["x"] + ANCHO_MIN_PX // 2) if g_a is not None else (ancho // 2 - margen_izq)
         else:
             x_min = 0
         g_r = _mejor_solo(_grupos(rojo, y1, y2, max(0, int(x_min)), "roja", i, ys), "roja", i)
@@ -386,7 +411,8 @@ def _analizar(rojo, azul, ancho, alto, filtro):
                 xa = None               # en curva la linea azul (interna) se ignora
             if ROJA_A_LA_DERECHA:
                 # solo cuenta la roja que esta a la derecha de la azul (la del otro carril queda fuera)
-                x_min_roja = (xa + ANCHO_MIN_PX // 2) if xa is not None else (ancho // 2 - ROJA_MARGEN_IZQ_PX)
+                margen_izq = ROJA_MARGEN_IZQ_CURVA_PX if mem.modo_curva else ROJA_MARGEN_IZQ_PX
+                x_min_roja = (xa + ANCHO_MIN_PX // 2) if xa is not None else (ancho // 2 - margen_izq)
             else:
                 x_min_roja = 0
             xr = centro_x_desde(rojo, y1, y2, x_min_roja)
@@ -517,6 +543,10 @@ def dibujar_segmentacion(frame, seg):
         frame = cv2.bitwise_and(frame, frame, mask=cv2.bitwise_or(rojo, azul))
         cv2.putText(frame, "grosor linea: roja " + str(int(seg["grosor_r"])) + " px, azul " + str(int(seg["grosor_a"])) +
                     " px (limite " + str(GROSOR_MAX_PX) + ")", (10, 80), FUENTE, 0.55, C_BLANCO, 2)
+
+    # diagnostico: cuantos pixeles de cada color ve (si estan en 0, el problema es el COLOR; si no, el filtro del carril)
+    cv2.putText(frame, "px rojo %d | px azul %d" % (cv2.countNonZero(rojo), cv2.countNonZero(azul)),
+                (10, 155), FUENTE, 0.5, C_BLANCO, 1)
 
     # lo que se ignora se marca en gris con la palabra IGNORADO
     for bloques in (seg["bloques_r"], seg["bloques_a"]):
