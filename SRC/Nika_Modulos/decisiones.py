@@ -20,7 +20,9 @@ from config import (TAGS, ORDEN_A_ESTACION, ACEPTAR_NUEVAS_ORDENES, FRAMES_CONFI
                     CURVA_PERDIDA_S, TAG_PX_A_PARAR, FRAMES_TAG_PERDIDO, META_VENTANA, META_MIN_VISTAS,
                     META_PERDIDA_RATIO, TAG_INDICACION, TAG13_IZQUIERDA_ESTACIONES, TAG13_PX_GIRAR,
                     TAG13_PERDIDA_RATIO, TAG13_AVANCE, TAG13_GIRO, TAG13_GIRO_MIN_S, TAG13_GIRO_MAX_S,
-                    TAG13_FRAMES_OK, TAG13_ERROR_OK_PX, TAG13_VENTANA, TAG13_MEMORIA_S)
+                    TAG13_FRAMES_OK, TAG13_ERROR_OK_PX, TAG13_VENTANA, TAG13_MEMORIA_S,
+                    TAG_GIRO_PX, TAG_GIRO_RETRASO_S, TAG_GIRO_MEMORIA_S, VELOCIDAD_APROX_TAG, TAG_GIRO_AVANCE,
+                    TAG_GIRO_ROT, TAG_GIRO_MIN_S, TAG_GIRO_RAMPA_S, GIRO_TAG_NUEVO, ORDEN_VENTANA, ORDEN_MIN_VISTAS)
 from memoria import mem
 from vision_tags import tag_a_cm
 import movimiento
@@ -46,7 +48,16 @@ def actualizar_tags(vistos):
             contador[id_tag] = max(0, contador[id_tag] - 1)
     for id_tag in vistos:
         contador[id_tag] = min(tope, contador.get(id_tag, 0) + 1)
-    return [i for i, c in contador.items() if c >= FRAMES_CONFIRMAR_TAG]
+    confirmados = [i for i, c in contador.items() if c >= FRAMES_CONFIRMAR_TAG]
+    # Los tags de ORDEN se aceptan con verlos ORDEN_MIN_VISTAS veces en los ultimos ORDEN_VENTANA frames
+    # (no hace falta que sean seguidos): con el robot en movimiento el tag se ve muy poco tiempo.
+    for id_tag in ORDEN_A_ESTACION:
+        h = mem.hist_orden.setdefault(id_tag, [])
+        h.append(id_tag in vistos)
+        del h[:-ORDEN_VENTANA]
+        if sum(h) >= ORDEN_MIN_VISTAS and id_tag not in confirmados:
+            confirmados.append(id_tag)
+    return confirmados
 
 
 def leer_ordenes(confirmados):
@@ -65,7 +76,92 @@ def leer_ordenes(confirmados):
                 print("Orden recibida:", TAGS[id_tag][0])
 
 
-def giro_por_tag(info, ahora):
+def giro_por_tag_nuevo(info, ahora):
+    """Tags 7 y 6 (giro obligatorio a la izquierda). Tiene dos fases:
+      1) ARMADO: vio el tag pero aun esta lejos. NO gira: sigue el carril (mas despacio) y se acerca
+         hasta que el tag mide TAG_GIRO_PX[tag] px (o hasta que se sale de la imagen estando cerca).
+      2) GIRANDO: hace una CURVA a la izquierda AVANZANDO (avance + giro, nunca en el sitio) hasta
+         encontrar el carril nuevo centrado.
+    Devuelve True si en este frame esta girando (y ya mando el movimiento)."""
+    vistos = info["tags"]
+    for tag in list(mem.ultimo_giro_tag):
+        if tag in vistos:
+            mem.ultimo_giro_tag[tag] = ahora
+        elif tag != mem.tag_giro_activo and ahora - mem.ultimo_giro_tag[tag] >= 2.0:
+            del mem.ultimo_giro_tag[tag]
+    # Olvida los tags 'armados' que dejaron de verse hace mas de TAG_GIRO_MEMORIA_S
+    for tag in list(mem.armado_t):
+        if tag not in vistos and ahora - mem.armado_t[tag] > TAG_GIRO_MEMORIA_S:
+            mem.armado_t.pop(tag, None)
+            mem.armado_tam.pop(tag, None)
+    if not mem.armado_tam and mem.t13 == "armado":
+        mem.t13 = None
+    if mem.tag_giro_activo is None:
+        for tag in (7, TAG_INDICACION):
+            if tag in mem.ultimo_giro_tag:
+                continue
+            if tag == TAG_INDICACION and mem.meta not in TAG13_IZQUIERDA_ESTACIONES:
+                continue
+            tam = vistos.get(tag)
+            if tam is not None:                       # lo veo ahora: anoto el mayor tamano
+                mem.armado_tam[tag] = max(mem.armado_tam.get(tag, 0.0), tam)
+                mem.armado_t[tag] = ahora
+                if mem.t13 is None:
+                    mem.t13 = "armado"
+            if tag not in mem.armado_tam:
+                continue
+            px = TAG_GIRO_PX.get(tag, 0)
+            retraso = TAG_GIRO_RETRASO_S.get(tag)
+            if retraso is not None:
+                # Modo "al perderlo" (tag 7): espera a que el tag ya no se vea (habiendo estado cerca)
+                # y a que pasen 'retraso' segundos mas avanzando.
+                llego = (tam is None and mem.armado_tam[tag] >= px
+                         and ahora - mem.armado_t[tag] >= retraso)
+            elif tam is not None:                      # modo "al verlo" (tag 6)
+                llego = tam >= px
+            else:                                      # no lo veo: si ya estaba cerca, se salio de la imagen
+                llego = mem.armado_tam[tag] >= TAG13_PERDIDA_RATIO * px
+            if not llego:
+                continue                               # todavia lejos: sigue el carril normal
+            mem.armado_tam.clear()
+            mem.armado_t.clear()
+            mem.tag_giro_activo = tag
+            mem.ultimo_giro_tag[tag] = ahora
+            mem.t13 = "girando"
+            mem.t13_inicio = ahora
+            mem.frames_ok13 = 0
+            mem.t_ult_envio = 0.0
+            mem.ultima_curva = -1
+            break
+        else:
+            return False
+    dt = ahora - mem.t13_inicio
+    tag_act = mem.tag_giro_activo
+    centrado = dt >= TAG_GIRO_MIN_S.get(tag_act, TAG13_GIRO_MIN_S) and info["carril"] and abs(info["error"]) < TAG13_ERROR_OK_PX
+    mem.frames_ok13 = mem.frames_ok13 + 1 if centrado else 0
+    if mem.frames_ok13 >= TAG13_FRAMES_OK:
+        mem.ultimo_giro_tag[mem.tag_giro_activo] = ahora
+        mem.tag_giro_activo = None
+        mem.t13 = "hecho"
+        mem.estado = "NAVEGANDO"
+        mem.perdido_frames = 0
+        mem.lat_f = mem.giro_f = 0.0
+        mem.t_perdido_curva = None
+        return False
+    if dt >= TAG13_GIRO_MAX_S:
+        movimiento.frenar()
+        mem.estado = "DETENIDO: no encontre la pista tras el giro"
+        return True
+    # Curva a la izquierda AVANZANDO: avance constante + giro que sube poco a poco (rampa)
+    frac = min(1.0, dt / TAG_GIRO_RAMPA_S) if TAG_GIRO_RAMPA_S > 0 else 1.0
+    rot = int(round(TAG_GIRO_ROT.get(tag_act, 28) * max(0.3, frac)))
+    movimiento.enviar_continuo(TAG_GIRO_AVANCE.get(tag_act, 45), 0, -rot, ahora)
+    mem.ultima_accion = "Tag %d: curva a la izquierda avanzando" % mem.tag_giro_activo
+    return True
+
+
+def giro_por_tag_v7(info, ahora):
+    """Version ORIGINAL (la de tu V7), para comparar. Se usa si GIRO_TAG_NUEVO = False en config.py."""
     vistos = info["tags"]
     for tag in list(mem.ultimo_giro_tag):
         if tag in vistos:
@@ -107,6 +203,13 @@ def giro_por_tag(info, ahora):
     movimiento.enviar_continuo(0, -TAG13_GIRO, 0, ahora)
     mem.ultima_accion = "Tag %d: desplazamiento lateral izquierdo" % mem.tag_giro_activo
     return True
+
+
+def giro_por_tag(info, ahora):
+    """Elige que version del giro por tag usar (interruptor GIRO_TAG_NUEVO en config.py)."""
+    if GIRO_TAG_NUEVO:
+        return giro_por_tag_nuevo(info, ahora)
+    return giro_por_tag_v7(info, ahora)
 
 
 def llegar_a_meta(motivo):
@@ -272,9 +375,14 @@ def decidir(info, confirmados):
             mem.perdido_frames = 0
             mem.t_perdido_curva = None
             av, lat, giro = movimiento.calcular_mando(info)
-            if mem.meta is not None and meta_vista_recientemente() and av > VELOCIDAD_APROXIMACION:
-                k = VELOCIDAD_APROXIMACION / av     # va lento cerca de la base para frenar a tiempo
-                av = VELOCIDAD_APROXIMACION
+            lim = None                              # tope de velocidad (None = sin tope)
+            if mem.meta is not None and meta_vista_recientemente():
+                lim = VELOCIDAD_APROXIMACION        # va lento cerca de la base para frenar a tiempo
+            if mem.armado_tam:                      # ya vio un tag de giro (6 o 7): se acerca despacio
+                lim = VELOCIDAD_APROX_TAG if lim is None else min(lim, VELOCIDAD_APROX_TAG)
+            if lim is not None and av > lim:
+                k = lim / av
+                av = lim
                 lat = int(lat * k)
                 giro = int(giro * k)
             movimiento.enviar_continuo(av, lat, giro, ahora)
