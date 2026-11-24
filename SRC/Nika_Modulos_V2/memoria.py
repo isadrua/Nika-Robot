@@ -11,11 +11,15 @@ Cualquier modulo las lee y las cambia asi:
     print(mem.estado)          # leer
     mem.estado = "NAVEGANDO"   # cambiar
 """
+import threading
+
 from config import FRANJAS, VELOCIDAD_AUTO
 
 
 class Memoria:
     def __init__(self):
+        # Cerrojo: el ciclo del robot y los botones de la web (otro hilo) nunca tocan la memoria a la vez
+        self.cerrojo = threading.RLock()
         # ---- Control desde la pagina web ----
         self.freno_manual = False      # True tras pulsar PARAR en automatico: bloquea todo avance
         self.modo_manual = False       # True mientras se maneja con las flechas de la web
@@ -58,18 +62,24 @@ class Memoria:
         self.aviso13 = False
         self.hist_orden = {}            # id de tag de ORDEN -> lista de True/False: se vio o no en los ultimos ORDEN_VENTANA frames
         self.armado_tam = {}            # tags de giro (6, 7) ya vistos pero que aun no empiezan la curva: id -> mayor tamano visto (px)
+        self.armado_cm = {}             # id -> lectura de los encoders (cm) la ultima vez que se vio el tag
         self.armado_t = {}              # id -> ultima vez (hora) que se vio
         self.frames_ok = 0
         self.perdido_frames = 0
         self.t_ref = 0.0
         self.t_libre = None
         self.ultima_accion = "-"
-        self.faro_desde = 0.0
-        self.pausa_i2c = None
-        self.descargado_desde = None
-        self.freno_estacion_ok = False
+        # Estaciones: aproximacion lenta, faro IR, pulsos y salida
+        self.aprox_hasta = 0.0          # hasta cuando (hora) sigue en aproximacion lenta buscando el faro (se renueva al ver el tag de su estacion)
+        self.estacion_cercana = None    # id del tag de la estacion frente a la que freno (None = ninguna)
+        self.estacion_salida = None     # estacion en la que esta esperando la condicion del final de carrera para arrancar
+        self.descargado_desde = None    # desde cuando el final de carrera marca "descargado" (para los 2 s de precaucion)
+        self.comm_perdida = False       # True mientras la ESP32 no contesta (al volver reanuda sola)
+        self.estacion_omitida = None    # estacion que ya atendio: no se vuelve a parar en ella hasta dejar de verla
+        self.omitida_visto_en = 0.0     # ultima vez (hora) que se vio la estacion omitida
         self.intercambio_ir = None      # intercambio de pulsos en curso (lo maneja estaciones_ir.py)
         self.orden_consumida = None     # tag de orden ya cumplido: no se vuelve a aceptar mientras siga a la vista
+        self.ultimo_tam_meta = 0.0      # ultimo tamano (px) con el que se vio el tag de la meta
         self.hist_meta = []             # tamano del tag de la meta en los ultimos frames (None = no se vio)
         # Movimiento suavizado
         self.ultimo_cmd = (0, 0, 0)
@@ -104,7 +114,6 @@ class Memoria:
         self.obst_cnt = 0
         self.libre_cnt = 0
         # Tags
-        self.ignorar_hasta = {}
         self.contador_tags = {}
 
 

@@ -100,23 +100,37 @@ VIDEO_CARRIL = True        # True = dibuja las lineas roja/azul detectadas, el c
 
 # --- Tags 6 y 7 (indicaciones de giro) mas faciles de ver (nuevo) ---
 # Los tags se ven muy poco tiempo al pasar (a 25 px estan a ~14 cm). Para estos dos se acepta un tamano minimo menor.
-TAG_MIN_PX_ESPECIAL = {6: 16, 7: 16}
+TAG_MIN_PX_ESPECIAL = {6: 16, 7: 16, 0: 16, 1: 16, 2: 16, 3: 16, 4: 16, 5: 16}   # 6 y 7: giros | 0 a 5: estaciones (asi las lee desde ~22 cm y alcanza a bajar la velocidad antes de llegar al faro)
 
 # --- Camara: menos borron al moverse (nuevo) ---
 # Con la exposicion bloqueada se limita el tiempo de exposicion (menos borron = los tags se leen en movimiento) y se sube
 # la ganancia para que la imagen siga igual de clara (a cambio de algo mas de ruido). 0 = no limitar (como antes).
 EXPOSICION_MAX_US = 8000
 
+# --- Curvas: empezar a girar mas tarde y salir sin pasarse ---
+# El giro ya NO se calcula con toda la pista visible (hasta ~45 cm adelante: por eso empezaba a girar mucho antes de la curva)
+# sino con las RUMBO_GIRO_FRANJAS franjas mas cercanas. Menos franjas = mira mas cerca = empieza a girar mas tarde.
+# La velocidad y el modo curva siguen usando todo lo que ve (asi frena a tiempo).
+GIRO_CON_RUMBO_CERCANO = True   # False = como antes (giro con todas las franjas)
+RUMBO_GIRO_FRANJAS = 5          # de 10. Si aun gira muy pronto: 4. Si gira tarde y se sale por fuera: 6 o 7
+ABRIR_CURVA_SALIDA_SUAVE = True # True = el empuje hacia AFUERA de la curva se va quitando mientras sale (los frames de recta), para que no se abra de mas
+
 # --- Curvas de PISTA: abrirlas mas (nuevo) ---
 # Cuanto se corre el objetivo hacia AFUERA de la curva (px). Mas = curva mas abierta (menos se cierra).
 ABRIR_CURVA_DER_PX = 48    # curvas a la DERECHA (afuera = hacia la azul). Antes 35
 ABRIR_CURVA_IZQ_PX = 38    # curvas a la IZQUIERDA (afuera = hacia la roja; cuidado: mucho = se pega a la roja). Antes 35
 
-# --- Estaciones por INFRARROJO (IR): alinearse con la base y mandar los pulsos (nuevo) ---
+# --- Estaciones por INFRARROJO (IR) ---
 # Los pines (RX = BCM 23, TX = BCM 24), los pulsos por estacion y los tiempos del protocolo estan en estaciones_ir.py.
-# La meta arma la busqueda del faro. El FIN y el final de carrera autorizan la salida.
-IR_ACTIVO = True
-ESPERA_DESCARGADO_S = 2.0
+# Secuencia: lee el tag de la estacion de su orden -> BAJA la velocidad (VELOCIDAD_APROXIMACION) y escucha el receptor IR
+# -> en cuanto el receptor ve el FARO de la base, FRENA -> manda los pulsos de esa estacion (2 carga 1, 3 carga 2, 4 a 7 descargas)
+# -> espera los 9 pulsos que manda la base al terminar la carga/descarga (es lo unico que contesta) -> espera la condicion del
+# final de carrera (solo despues de una estacion, no al iniciar) -> sigue su camino.
+IR_ACTIVO = True            # False = SOLO para probar el carril sin la base: nunca se detiene en estaciones
+APROX_MEMORIA_S = 6.0       # tras ver por ultima vez el tag de su estacion, sigue lento buscando el faro durante estos segundos (si no lo encuentra, vuelve a la velocidad normal y lo reintenta en la siguiente vuelta)
+IR_OMITIR_OLVIDAR_S = 3.0   # la estacion recien atendida se ignora hasta que se deja de ver este tiempo (evita frenar otra vez con el mismo faro)
+ESTACIONES_CARGA = (0, 1)   # tags de las estaciones de CARGA. El resto (2 a 5) son de descarga
+CARGA_ESPERA_DESCARGADO_S = 2.0  # en una estacion de DESCARGA: segundos extra con el final de carrera en "descargado" antes de arrancar (precaucion)
 
 # --- Filtro de AGENTES EXTERNOS (medias rojas, zapatos azules... fuera de la pista) ---
 # No borra pixeles: en cada franja separa lo rojo y lo azul en GRUPOS y elige cuales son las lineas
@@ -198,19 +212,20 @@ OBST_LIBRE_FRAMES = 8      # frames seguidos sin obstaculo para darlo por retira
 ESPERA_LIBRE_S = 1.0       # segundos extra con el camino libre antes de reanudar
 
 # --- Marcadores (tags) ---
-FAMILIAS_ACTIVAS = ["AprilTag 36h11"]
+FAMILIAS_ACTIVAS = ["AprilTag 36h11"]   # solo se usan AprilTag 36h11 (IDs 0 a 13)
 FRAMES_CONFIRMAR_TAG = 4   # frames seguidos para creerle a un tag (identificacion e indicacion)
 ORDEN_VENTANA = 8          # los tags de ORDEN (8 a 13) se miran en los ultimos N frames, porque con el robot en movimiento se ven muy poco tiempo
 ORDEN_MIN_VISTAS = 2       # basta ver el tag de orden en este numero de esos frames (no tienen que ser seguidos) para aceptar la orden. Mas = mas seguro pero mas exigente
 TAG_MIN_PX = 25            # ignora tags mas pequenos que esto (falsos)
-VELOCIDAD_APROXIMACION = 30  # velocidad maxima mientras ve el tag de la meta (para frenar con precision)
+VELOCIDAD_APROXIMACION = 25  # velocidad maxima mientras busca el faro IR de su estacion (tras leer el tag de la meta). Antes 40: si aun pasa de largo, baja mas (si se queda sin fuerza para avanzar, sube un poco)
 ACEPTAR_NUEVAS_ORDENES = False  # False = con una orden activa, ignora las demas ordenes hasta llegar
 META_VENTANA = 10          # para reconocer la meta se miran los ultimos N frames (el tag parpadea con el robot en movimiento)
 META_MIN_VISTAS = 2        # basta verla en este numero de esos frames (no tienen que ser seguidos) para reconocerla
 
 # --- Comunicacion ---
 TELEMETRIA_S = 0.08        # cada cuanto se leen los encoders
-FALLOS_COMUNICACION = 5    # lecturas fallidas seguidas para dar por perdida a la ESP32
+FALLOS_COMUNICACION = 5    # lecturas fallidas seguidas para dar por perdida a la ESP32: frena y ESPERA; cuando vuelve, reanuda sola
+ERRORES_CICLO_MAX = 5      # errores seguidos en el ciclo (camara, vision, decision) antes de dar el robot por DETENIDO. Un error suelto solo frena y reintenta
 
 # --- Tags de indicacion (6): cuando aplica ---
 # Al confirmar el tag 13: si la orden es ir a las estaciones de DESCARGA 3 o 4, Nika DEBE girar a la
@@ -231,11 +246,13 @@ TAG_AVANCE_VEL = 35                     # velocidad (%) durante ese avance
 TAG_AVANCE_SEGUIR_CARRIL = True         # True = mientras avanza sigue corrigiendo con el carril (si lo ve). False = avanza recto sin mirar
 TAG_AVANCE_ANTICIPO_CM = 2.0            # manda frenar este poco ANTES de completar los cm (todavia se desliza al frenar)
 TAG_PAUSA_S = 0.3                       # frena este tiempo entre el avance y el giro (que se asiente antes de girar)
-GIRO_90_CM = 29.0                       # <-- CALIBRAR: recorrido medio de cada rueda (cm) para girar 90 grados. Se calibra con /probar_giro (ver explicacion)
+GIRO_90_CM = 17.5                       # <-- CALIBRAR: recorrido medio de cada rueda (cm) para girar 90 grados. Se calibra con /probar_giro (ver explicacion)
 GIRO_VEL = 35                           # fuerza (%) del giro en el sitio
 GIRO_ANTICIPO_CM = 2.0                  # manda frenar este poco antes de completar los 90 grados (el giro aun se desliza al frenar)
 TAG_AVANCE_TIMEOUT_S = 6.0              # seguridad: si el avance no se completa en este tiempo, se detiene
 TAG_GIRO_TIMEOUT_S = 6.0                # seguridad: si el giro no se completa en este tiempo, se detiene
+TAG_AVANCE_TRAS_PERDERLO = (7,)         # tags cuyo avance de TAG_AVANCE_CM empieza cuando DEJA DE VERLOS (no cuando los ve). El resto cuenta como antes (al medir TAG_GIRO_PX)
+TAG_PERDIDO_S = 0.3                     # segundos sin verlo para darlo por pasado (evita que un parpadeo del tag cuente como 'ya no lo veo'). Los cm se cuentan desde la ULTIMA vez que se vio
 TAG_GIRO_MEMORIA_S = 1.5                # si el tag parpadea (deja de verse), sigue 'armado' este tiempo
 VELOCIDAD_APROX_TAG = 45                # velocidad maxima mientras se acerca a un tag de giro (ya lo vio pero aun no empieza el avance)
 
@@ -253,8 +270,8 @@ TAGS = {
     3: ("Estacion de descarga 2", "IDENTIFICACION"),
     4: ("Estacion de descarga 3", "IDENTIFICACION"),
     5: ("Estacion de descarga 4", "IDENTIFICACION"),
-    12: ("Ir a estacion de carga 2", "ORDEN"),
     13: ("Ir a estacion de carga 1", "ORDEN"),
+    12: ("Ir a estacion de carga 2", "ORDEN"),
     7: ("Giro obligatorio a la izquierda", "INDICACION"),
     8: ("Ir a estacion de descarga 1", "ORDEN"),
     9: ("Ir a estacion de descarga 2", "ORDEN"),

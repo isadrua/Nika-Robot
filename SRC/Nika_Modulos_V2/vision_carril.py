@@ -21,7 +21,7 @@ from config import (ROJO_1, ROJO_2, AZUL_CLARO, KERNEL, FUENTE, C_ROJO, C_CELEST
                     SALTO_MAX_PX, PRIOR_FRAMES_MAX, SEP_PAR_TOL_PEGADO,
                     USAR_HISTERESIS_COLOR, ROJO_DEBIL_1, ROJO_DEBIL_2, AZUL_DEBIL, KERNEL_FINO, KERNEL_UNIR_V,
                     ROJA_MARGEN_IZQ_CURVA_PX, SALTO_MAX_CURVA_PX,
-                    RUMBO_MAX_FRANJAS, RUMBO_PESO_CERCA, RUMBO_ESPAN_PX, VIDEO_INFO,
+                    RUMBO_MAX_FRANJAS, RUMBO_GIRO_FRANJAS, RUMBO_PESO_CERCA, RUMBO_ESPAN_PX, VIDEO_INFO,
                     PUNTOS_GUIA_RECTA, CURVA_ENTRAR_PX, CURVA_PREVIA_FRAC, COMPUERTA_MARGEN_REL_CURVA,
                     COMPUERTA_MARGEN_MIN_PX_CURVA, COMPUERTA_DENTRO_MIN_CURVA, SEPARACION_TOL_CURVA, ANCHO_LINEA_TOL_CURVA,
                     LARGO_MIN_PX_CURVA, AREA_MIN_ANALISIS_CURVA, VIDEO_CARRIL)
@@ -485,7 +485,7 @@ def _analizar(rojo, azul, ancho, alto, filtro):
 
     res = {"valido": len(centros) >= 2, "centros": centros, "izq": izq, "der": der,
            "tipos": tipos, "lineas": "ninguna", "error": 0.0, "error_camara": 0.0, "rumbo": 0.0,
-           "error_recta": 0.0, "rumbo_recta": 0.0,
+           "error_recta": 0.0, "rumbo_recta": 0.0, "rumbo_cerca": 0.0,
            "ignorados": ignorados, "fallback": False}
     if filtro:
         if res["valido"]:
@@ -521,7 +521,18 @@ def _analizar(rojo, azul, ancho, alto, filtro):
     cerca_r = centros[-max(1, PUNTOS_GUIA_RECTA):]
     res["error_recta"] = sum(c for c, _ in cerca_r) / len(cerca_r) - ancho / 2.0
     res["rumbo_recta"] = res["rumbo"]
+    res["rumbo_cerca"] = res["rumbo"]
     if len(centros) >= 3:
+        # --- RUMBO CERCANO: lo mismo pero con las RUMBO_GIRO_FRANJAS franjas mas cercanas. Es el que usa el GIRO:
+        # asi el robot empieza a girar cuando la curva ya esta cerca, no cuando la ve al fondo de la imagen.
+        usadas = centros[-max(3, RUMBO_GIRO_FRANJAS):]
+        xs_c = np.array([c for c, _ in usadas], dtype=float)
+        yy_c = np.array([y for _, y in usadas], dtype=float)
+        span_c = float(yy_c.max() - yy_c.min())
+        t_c = (yy_c - yy_c.min()) / max(1.0, span_c)
+        pesos_c = np.sqrt(1.0 + (RUMBO_PESO_CERCA - 1.0) * t_c)
+        pend_c = np.polyfit(yy_c, xs_c, 1, w=pesos_c)[0]
+        res["rumbo_cerca"] = float(-pend_c * (RUMBO_ESPAN_PX if span_c >= 120 else span_c))
         usados = centros[-max(3, RUMBO_MAX_FRANJAS):]          # solo las franjas mas CERCANAS
         xs = np.array([c for c, _ in usados], dtype=float)
         yy = np.array([y for _, y in usados], dtype=float)

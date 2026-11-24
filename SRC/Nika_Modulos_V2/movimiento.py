@@ -12,7 +12,8 @@ from config import (VELOCIDAD_AUTO, VELOCIDAD_CURVA_MIN, K_CURVA, GANANCIA_LATER
                     ZONA_MUERTA_PX, ZONA_MUERTA_RUMBO_PX, LATERAL_MAX, GIRO_MAX, SUAVIZADO,
                     ABRIR_CURVA_DER_PX, ABRIR_CURVA_IZQ_PX, GIRO_MIN_CURVA, VELOCIDAD_MAX_CURVA, CURVA_SESGO_ROJA_PX, CURVA_ENTRAR_PX, CURVA_SALIR_PX, CURVA_FRAMES_ENTRAR,
                     CURVA_FRAMES_SALIR, PERIODO_CMD_S, GANANCIA_LATERAL_RECTA, ZONA_MUERTA_RECTA_PX, LATERAL_MAX_RECTA, SUAVIZADO_RECTA,
-                    MODO_RECTA_RAPIDO, GANANCIA_GIRO_RECTA_RAPIDA, ZONA_MUERTA_RUMBO_RECTA_RAPIDA_PX)
+                    MODO_RECTA_RAPIDO, GANANCIA_GIRO_RECTA_RAPIDA, ZONA_MUERTA_RUMBO_RECTA_RAPIDA_PX,
+                    GIRO_CON_RUMBO_CERCANO, ABRIR_CURVA_SALIDA_SUAVE)
 from memoria import mem
 import comunicacion
 
@@ -47,24 +48,19 @@ def enviar_continuo(av, lat, giro, ahora):
 
 
 # ---------- Curvas ----------
-def rumbo_de_control(info):
-    # La direccion bajo las ruedas pesa mas que el tramo visible por delante.
-    return 0.3 * info["rumbo"] + 0.7 * info.get("rumbo_recta", info["rumbo"])
-
-
 def actualizar_modo_curva(info):
     """Entra en modo curva cuando la curva (rumbo) es grande varios frames seguidos y sale
     cuando vuelve a ser recta varios frames seguidos (asi no parpadea entre uno y otro)."""
     if mem.estado == "OBSTACULO":
         return                              # parado: se queda como estaba
-    if mem.estado not in ("NAVEGANDO", "APROXIMANDO"):
+    if mem.estado != "NAVEGANDO":
         mem.modo_curva = False
         mem.curva_frames = 0
         mem.recta_frames = 0
         return
     if not info["carril"]:
         return                              # sin lineas: se queda como estaba
-    r = rumbo_de_control(info)
+    r = info["rumbo"]
     if abs(r) >= CURVA_SALIR_PX:
         mem.curva_dir = 1 if r > 0 else -1
     if abs(r) >= CURVA_ENTRAR_PX:
@@ -90,27 +86,23 @@ def calcular_mando(info):
     avanza (cada inversion es un pico de corriente)."""
     # CURVA: se mide y se mueve como siempre (error con 3 franjas, rumbo con todas). RECTA: valores mas rapidos
     # y mirando casi solo lo cercano. "Curva" = modo curva o rumbo grande (el rumbo de siempre decide).
-    zona_curva = mem.modo_curva or max(abs(info["rumbo"]), abs(rumbo_de_control(info))) >= CURVA_ENTRAR_PX
+    zona_curva = mem.modo_curva or abs(info["rumbo"]) >= CURVA_ENTRAR_PX
     if zona_curva or not MODO_RECTA_RAPIDO:
-        error, rumbo = info["error"], rumbo_de_control(info)
+        error, rumbo = info["error"], info["rumbo"]
         gan_lat, zm_lat, lat_max, suav = GANANCIA_LATERAL, ZONA_MUERTA_PX, LATERAL_MAX, SUAVIZADO
     else:
         error, rumbo = info.get("error_recta", info["error"]), info.get("rumbo_recta", info["rumbo"])
         gan_lat, zm_lat, lat_max, suav = GANANCIA_LATERAL_RECTA, ZONA_MUERTA_RECTA_PX, LATERAL_MAX_RECTA, SUAVIZADO_RECTA
-    if zona_curva:
+    if mem.modo_curva:
         # se abre la curva: el objetivo se corre hacia AFUERA (a la izquierda en una curva a la
         # derecha y al reves). Mas fuerte cuanto mas cerrada es la curva.
         # Ademas, el sesgo extra hacia la roja (si se configura) vale para las curvas a ambos lados.
         fuerza = min(1.0, abs(rumbo) / (2.0 * CURVA_ENTRAR_PX))
-        sentido = 1 if info["rumbo"] >= 0 else -1
-        # Al salir, si las franjas proximas aun doblan mas que las lejanas,
-        # retire el desplazamiento exterior y centrese con el carril proximo.
-        cerca = info.get("rumbo_recta", rumbo)
-        if abs(cerca) > abs(info["rumbo"]):
-            fuerza *= abs(info["rumbo"]) / max(1.0, abs(cerca))
-            error = info.get("error_recta", error)
-        abrir = ABRIR_CURVA_DER_PX if sentido > 0 else ABRIR_CURVA_IZQ_PX
-        error = error - sentido * abrir * fuerza + CURVA_SESGO_ROJA_PX * fuerza
+        if ABRIR_CURVA_SALIDA_SUAVE:
+            # al salir (frames de recta seguidos) el empuje hacia afuera se va quitando, igual que el giro minimo
+            fuerza *= max(0.0, 1.0 - mem.recta_frames / float(CURVA_FRAMES_SALIR))
+        abrir = ABRIR_CURVA_DER_PX if mem.curva_dir > 0 else ABRIR_CURVA_IZQ_PX
+        error = error - mem.curva_dir * abrir * fuerza + CURVA_SESGO_ROJA_PX * fuerza
     lat = 0.0 if abs(error) < zm_lat else error * gan_lat
     # En RECTA (sin curva) se usa el giro suave de siempre; asi no zigzaguea y centra bien. En cuanto la
     # curva es seria (rumbo >= CURVA_ENTRAR_PX) o ya esta en modo curva, se usa el giro fuerte de curvas.
@@ -120,7 +112,11 @@ def calcular_mando(info):
         gan_giro, zona_muerta = GANANCIA_GIRO_RECTA_RAPIDA, ZONA_MUERTA_RUMBO_RECTA_RAPIDA_PX
     else:
         gan_giro, zona_muerta = GANANCIA_GIRO_RECTA, ZONA_MUERTA_RUMBO_RECTA_PX
-    giro = 0.0 if abs(rumbo) < zona_muerta else rumbo * gan_giro
+    # El giro usa el rumbo de las franjas CERCANAS (no el de toda la pista): empieza a girar cuando la curva ya esta cerca
+    rumbo_giro = rumbo
+    if GIRO_CON_RUMBO_CERCANO and "rumbo_cerca" in info and (zona_curva or not MODO_RECTA_RAPIDO):
+        rumbo_giro = info["rumbo_cerca"]
+    giro = 0.0 if abs(rumbo_giro) < zona_muerta else rumbo_giro * gan_giro
     if mem.modo_curva and GIRO_MIN_CURVA > 0:
         # la camara ve la pista ANTES de que el robot llegue: al final de la curva ya ve recta
         # adelante pero el robot todavia esta girando. Se mantiene un giro minimo en el sentido de

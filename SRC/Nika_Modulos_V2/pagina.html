@@ -29,9 +29,6 @@
   .video { position:relative; min-width:0; min-height:0; background:#000; border-radius:12px;
            overflow:hidden; display:flex; }
   .video img { width:100%; height:100%; object-fit:contain; display:block; }
-  #llegada { position:absolute; left:50%; top:12px; transform:translateX(-50%); padding:10px 22px;
-             background:var(--verde); border-radius:12px; font-size:20px; font-weight:700; text-align:center;
-             display:none; box-shadow:0 4px 18px rgba(0,0,0,.5); max-width:calc(100% - 20px); }
   #toast { position:absolute; left:10px; bottom:10px; max-width:calc(100% - 20px); padding:6px 12px;
            background:rgba(0,0,0,.72); border-radius:8px; font-size:13px; display:none; }
 
@@ -115,7 +112,6 @@
 
   <div class="video">
     <img src="/video" alt="Camara de Nika">
-    <div id="llegada"></div>
     <div id="toast"></div>
   </div>
 
@@ -151,7 +147,7 @@
 
     <div class="card info">
       <span>Meta</span><span id="iMeta">-</span>
-      <span>Tag de la meta</span><span id="iDist">-</span>
+      <span>Faro IR</span><span id="iDist">-</span>
       <span>Accion</span><span id="iAccion">-</span>
       <span>Tiempo</span><span id="iTiempo">-</span>
       <span>Lineas</span><span id="iLineas">-</span>
@@ -180,19 +176,7 @@
     el.textContent = t; el.style.display = t ? 'block' : 'none';
     clearTimeout(msg.t); msg.t = setTimeout(() => { el.style.display = 'none'; }, 4000);
   }
-  async function pedir(ruta) {
-    let clave = sessionStorage.getItem('nikaControl');
-    if (!clave) {
-      clave = prompt('Clave de control que aparece en la terminal de Nika');
-      if (!clave) return 'Control cancelado';
-      sessionStorage.setItem('nikaControl', clave);
-    }
-    try {
-      const r = await fetch(ruta, {method: 'POST', headers: {'X-Nika-Control': clave}});
-      if (r.status === 403) sessionStorage.removeItem('nikaControl');
-      return await r.text();
-    } catch { return 'Error de conexion'; }
-  }
+  function pedir(ruta) { return fetch(ruta).then(r => r.text()).catch(() => 'Error de conexion'); }
   function modo(m) { soltarTodo(false); pedir(m === 'manual' ? '/manual' : '/reiniciar').then(msg); }
   function parar() { soltarTodo(false); ultimo = "0,0,0"; pedir('/parar').then(msg); }
 
@@ -200,8 +184,7 @@
   function clase(e) {
     if (e.startsWith('NAVEGANDO')) return 'verde';
     if (e.startsWith('OBSTACULO') || e.startsWith('DETENIDO')) return 'rojo';
-    if (e.startsWith('BUSCANDO') || ['ESTACION_IR','APROXIMANDO','MANIOBRA','PAUSA_I2C'].some(x => e.startsWith(x))) return 'naranja';
-    if (e.startsWith('TERMINADO')) return 'azul';
+    if (e.startsWith('BUSCANDO') || e.startsWith('ESTACION_IR') || e.startsWith('ESTACION_SALIDA') || e.startsWith('MANIOBRA')) return 'naranja';
     if (e.startsWith('MANUAL')) return 'violeta';
     return 'gris';
   }
@@ -226,10 +209,7 @@
       else if (d.cargado) { c.textContent = 'CARGADO'; c.className = 'chip verde'; }
       else { c.textContent = 'SIN CARGA'; c.className = 'chip naranja'; }
       $('iMeta').textContent = d.meta || 'ninguna (sigo el carril)';
-      $('iDist').textContent = d.tam_meta == null ? '-' : d.tam_meta + ' px';
-      const ll = $('llegada');
-      if (d.llego) { ll.textContent = 'LLEGUE A LA BASE: ' + d.meta + ' (detenido)'; ll.style.display = 'block'; }
-      else { ll.style.display = 'none'; }
+      $('iDist').textContent = d.buscando_faro ? 'buscando el faro (lento)' + (d.tam_meta ? ' - tag ' + d.tam_meta + ' px' : '') : '-';
       $('iAccion').textContent = d.accion;
       $('iTiempo').textContent = d.tiempo + ' s';
       $('iLineas').textContent = d.lineas;

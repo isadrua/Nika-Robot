@@ -21,53 +21,53 @@ import servidor_web
 import transmision
 import vision
 import vision_obstaculos
-from config import IR_ACTIVO
+from config import IR_ACTIVO, ERRORES_CICLO_MAX
 from estaciones_ir import EnlaceEstaciones, EnlaceNulo
 from memoria import mem
 
 
 def bucle_principal(ir):
-    """Hilo del ciclo del robot (corre aunque no tengas el navegador abierto)."""
+    """Hilo del ciclo del robot (corre aunque no tengas el navegador abierto).
+    Todo el ciclo va dentro de un try: un error suelto frena a Nika y reintenta; si se repite ERRORES_CICLO_MAX
+    veces seguidas pasa a DETENIDO (el hilo sigue vivo para repetir el freno)."""
     t_fps, n_fps, acum, n_tags = time.time(), 0, [0.0, 0.0, 0.0], 0
+    errores = 0
     while True:
-        t0 = time.perf_counter()
-        # 1) Ver
         try:
-            frame = camara.capturar()
+            t0 = time.perf_counter()
+            # 1) Ver
+            frame = camara.capturar()                 # fuera del cerrojo: puede tardar
             t1 = time.perf_counter()
-            calibrar = mem.pedir_calibracion
-            mem.pedir_calibracion = False
-            frame, info = vision.procesar(frame, calibrar)
+            # Desde aqui hasta decidir, la memoria es del ciclo: los botones de la web esperan a que termine el frame
+            with mem.cerrojo:
+                calibrar = mem.pedir_calibracion
+                mem.pedir_calibracion = False
+                frame, info = vision.procesar(frame, calibrar)
+                t2 = time.perf_counter()
+
+                # 2) Interpretar lo visto
+                vision_obstaculos.actualizar_obstaculo(info)
+                confirmados = decisiones.actualizar_tags(info["tags"])
+                mem.ultimo_info = info
+                movimiento.actualizar_modo_curva(info)
+
+                # 3) Decidir y mover
+                decisiones.decidir(info, confirmados, ir)
+
+            # 4) Entregar el frame al hilo del video (pinta y comprime alla, sin hacer esperar a Nika)
+            transmision.publicar(frame, info)
+            t3 = time.perf_counter()
+            errores = 0
         except Exception as e:
-            # Un fallo de captura/procesamiento no debe dejar el ultimo mando activo.
-            print("Error de camara/vision:", e)
-            comunicacion.parar_esp32()
-            mem.estado = "DETENIDO: error de camara/vision"
-            mem.ultima_accion = "revisar camara/vision y reiniciar programa"
-            servidor_web.publicar_estado()
-            return
-        t2 = time.perf_counter()
-
-        # 2) Interpretar lo visto
-        vision_obstaculos.actualizar_obstaculo(info)
-        confirmados = decisiones.actualizar_tags(info["tags"])
-        mem.ultimo_info = info
-        movimiento.actualizar_modo_curva(info)
-
-        # 3) Decidir y mover
-        try:
-            servidor_web.procesar_controles()
-            decisiones.decidir(info, confirmados, ir)
-        except Exception as e:
-            print("Error interno en decidir:", e)
-            comunicacion.parar_esp32()
-            mem.estado = "DETENIDO: error interno"
-
-        servidor_web.publicar_estado()
-
-        # 4) Entregar el frame al hilo del video (pinta y comprime alla, sin hacer esperar a Nika)
-        transmision.publicar(frame, info)
-        t3 = time.perf_counter()
+            errores += 1
+            print("Error en el ciclo (%d/%d): %s" % (errores, ERRORES_CICLO_MAX, e))
+            comunicacion.parar_esp32()                # un fallo no debe dejar el ultimo mando activo
+            if errores >= ERRORES_CICLO_MAX:
+                with mem.cerrojo:
+                    mem.estado = "DETENIDO: errores repetidos en el ciclo"
+                    mem.ultima_accion = "revisar camara/vision y pulsar Reiniciar"
+            time.sleep(0.1)
+            continue
 
         # Diagnostico: cada 5 s imprime FPS y cuanto tarda cada etapa (si FPS < ~10, la causa de
         # 'se pierde' suele ser la lentitud: Nika corrige con informacion vieja)
@@ -85,13 +85,11 @@ def bucle_principal(ir):
 
 
 def main():
-    print("NIKA V9.1 - aproximacion por faro IR", flush=True)
     comunicacion.iniciar()      # abre el I2C con la ESP32
     sensores.iniciar()          # final de carrera
     camara.iniciar()            # enciende la camara
     transmision.iniciar()       # hilo que pinta y comprime el video (aparte del ciclo del robot)
 
-    servidor_web.publicar_estado()
     threading.Thread(target=comunicacion.bucle_telemetria, daemon=True).start()
     try:
         # El enlace IR es dueno de los GPIO 23 (RX) y 24 (TX). Con IR_ACTIVO = False se usa uno "nulo" que no toca nada.

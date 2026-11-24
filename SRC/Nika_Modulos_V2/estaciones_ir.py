@@ -1,4 +1,11 @@
-"""Enlace de Nika con las estaciones, mediante GPIO BCM 23 (RX) y 24 (TX)."""
+"""Enlace de Nika con las estaciones, mediante GPIO BCM 23 (RX) y 24 (TX).
+
+Protocolo (ver decisiones.py):
+  1. Nika lee el tag de su estacion, baja la velocidad y escucha el receptor: faro() pasa a True cuando ve la luz continua de la base.
+  2. En cuanto hay faro, Nika frena y manda los pulsos de esa estacion (PULSOS_ESTACION).
+  3. La base no contesta nada mas: al terminar la carga/descarga manda 9 pulsos (FIN).
+  4. Nika espera sin limite de tiempo esos 9 pulsos (decisiones.py ademas pide la condicion del final de carrera).
+"""
 
 from __future__ import annotations
 
@@ -16,23 +23,21 @@ RX_ACTIVO_BAJO = True
 
 # Claves: ID de estacion en TAGS de config.py, no ID del QR de orden.
 PULSOS_ESTACION = {0: 2, 1: 3, 2: 4, 3: 5, 4: 6, 5: 7}
-PULSOS_SI = 7     # Ajuste 'o' del firmware de la base
-PULSOS_NO = 8     # Fijo en la base
-PULSOS_FIN = 9    # Ajuste 'f' del firmware de la base
-FARO_ESTABLE_S = 0.030
+PULSOS_FIN = 9    # La base los manda al terminar la carga/descarga
 PULSO_S = 0.200
 PAUSA_S = 0.200
 PAUSA_INICIAL_S = 0.250
 MIN_PULSO_S = 0.050
 MAX_PULSO_S = 0.500
 SILENCIO_RAFAGA_S = 0.700
+FARO_S = 0.250     # luz continua minima para dar por visto el faro (mayor que un pulso de 0.2 s y menor que 0.5 s). Menos = frena antes
 
 
 @dataclass
 class Intercambio:
     pulsos: int
     activo: Callable[[Intercambio], bool]
-    fase: str = "FIN"
+    fase: str = "ESPERA_FIN"
     detalle: str = ""
     continuar: Event = field(default_factory=Event)
 
@@ -82,8 +87,7 @@ class EnlaceEstaciones:
     def __init__(self):
         self._salir = Event()
         self._cola = Queue()
-        self._inicio_luz = None
-        self._ultimo_faro = 0.0
+        self._ultima_luz = None
         self._faro = False
         self.error = None
 
@@ -113,8 +117,8 @@ class EnlaceEstaciones:
         self._hilo.join()
         self._lineas.release()
 
-    def faro(self, desde):
-        return self._faro or self._ultimo_faro >= desde
+    def faro(self):
+        return self._faro
 
     def iniciar(self, destino, activo):
         intercambio = Intercambio(PULSOS_ESTACION[destino], activo)
@@ -137,23 +141,18 @@ class EnlaceEstaciones:
         return False
 
     def _vigilar_faro(self):
+        # Vaciar la cola evita acumular eventos mientras se sigue el carril.
         if self._lineas.wait_edge_events(0):
-            for evento in self._lineas.read_edge_events():
-                instante = evento.timestamp_ns / 1_000_000_000
-                if evento.event_type == self._subida:
-                    self._inicio_luz = instante
-                else:
-                    if self._inicio_luz is not None and instante - self._inicio_luz >= FARO_ESTABLE_S:
-                        self._ultimo_faro = instante
-                    self._inicio_luz = None
-        ahora = monotonic()
-        if self._lineas.get_value(RX) != self._value.ACTIVE:
-            self._inicio_luz = None
-        elif self._inicio_luz is None:
-            self._inicio_luz = ahora
-        self._faro = self._inicio_luz is not None and ahora - self._inicio_luz >= FARO_ESTABLE_S
-        if self._faro:
-            self._ultimo_faro = ahora
+            self._lineas.read_edge_events()
+            self._ultima_luz = None
+        if self._lineas.get_value(RX) == self._value.ACTIVE:
+            ahora = monotonic()
+            if self._ultima_luz is None:
+                self._ultima_luz = ahora
+            self._faro = ahora - self._ultima_luz >= FARO_S
+        else:
+            self._ultima_luz = None
+            self._faro = False
 
     def _bucle(self):
         operacion = None
@@ -164,8 +163,7 @@ class EnlaceEstaciones:
                 except Empty:
                     self._vigilar_faro()
                     continue
-                self._inicio_luz = None
-                self._ultimo_faro = 0.0
+                self._ultima_luz = None
                 self._faro = False
                 self._intercambiar(operacion)
                 operacion = None
@@ -198,6 +196,8 @@ class EnlaceEstaciones:
         self._recibir(operacion)
 
     def _recibir(self, operacion):
+        """Espera los 9 pulsos de la base, sin limite de tiempo (la carga/descarga puede tardar lo que sea).
+        Una rafaga de otra cantidad (reflejo, ruido) se ignora."""
         # Eliminar luz del faro y reflexiones propias registradas durante el envio.
         inicio_rx = monotonic()
         rafaga = Rafaga()
@@ -209,31 +209,24 @@ class EnlaceEstaciones:
                     if instante < inicio_rx:
                         continue
                     if secuencia is not None and evento.line_seqno != secuencia + 1:
-                        operacion.detalle = "se perdieron flancos del GPIO"
-                        operacion.fase = "ERROR"
-                        return
+                        print("Estacion IR: se perdieron flancos del GPIO, descarto la rafaga en curso", flush=True)
+                        rafaga = Rafaga()
                     secuencia = evento.line_seqno
-                    cantidad = rafaga.terminar(instante)
-                    if cantidad is not None:
-                        if self._procesar(operacion, cantidad):
-                            return
+                    if self._es_fin(operacion, rafaga.terminar(instante)):
+                        return
                     rafaga.flanco(instante, evento.event_type == self._subida)
-
-            ahora = monotonic()
-            cantidad = rafaga.terminar(ahora)
-            if cantidad is not None:
-                if self._procesar(operacion, cantidad):
-                    return
+            if self._es_fin(operacion, rafaga.terminar(monotonic())):
+                return
 
     @staticmethod
-    def _procesar(operacion, cantidad):
+    def _es_fin(operacion, cantidad):
+        """True si la rafaga recien terminada fue la de 9 pulsos (entonces marca el intercambio COMPLETO)."""
+        if cantidad is None:
+            return False
+        print(f"Estacion IR: {cantidad} pulsos", flush=True)
         if cantidad == PULSOS_FIN:
             operacion.fase = "COMPLETO"
             return True
-        if cantidad == PULSOS_NO:
-            operacion.detalle = "la estacion rechazo el destino (8 pulsos)"
-            return False
-        # El acuse de 7 es opcional. Una rafaga incompleta tampoco autoriza salida.
         return False
 
 
@@ -247,5 +240,8 @@ class EnlaceNulo:
     def __exit__(self, *exc):
         return False
 
-    def faro(self, desde):
+    def faro(self):
         return False
+
+    def iniciar(self, destino, activo):
+        raise RuntimeError("IR desactivado (IR_ACTIVO = False)")

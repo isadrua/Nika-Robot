@@ -11,11 +11,10 @@ No hace calculos propios: recibe un frame, le pide el trabajo a los modulos de v
 """
 import cv2
 
-from config import KERNEL, FUENTE, C_VERDE, TAMANO_IMAGEN, RESCATE_SIN_COMPUERTA
+from config import KERNEL, TAMANO_IMAGEN, RESCATE_SIN_COMPUERTA
 import vision_carril
 import vision_tags
 import vision_obstaculos
-from memoria import mem
 
 
 def procesar(captura, calibrar_suelo=False):
@@ -77,7 +76,4 @@ def dibujar(frame, info):
     frame = vision_tags.dibujar_tags(frame, d["tags"])
     frame = vision_tags.dibujar_estado_meta(frame)
     frame = vision_obstaculos.dibujar_obstaculos(frame, info, d["y_stop"])
-    if mem.estado.startswith("TERMINADO"):
-        cv2.rectangle(frame, (0, 0), (ancho - 1, alto - 1), C_VERDE, 6)
-        cv2.putText(frame, "LLEGUE A LA BASE", (ancho // 2 - 190, alto // 2), FUENTE, 1.2, C_VERDE, 3)
     return frame
