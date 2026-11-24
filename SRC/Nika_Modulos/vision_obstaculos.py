@@ -12,7 +12,7 @@ import numpy as np
 
 from config import (OBST_VER_CM, OBST_STOP_CM, OBST_UMBRAL, OBST_FRACCION, OBST_FILA_MIN_PX,
                     OBST_FRAMES, OBST_LIBRE_FRAMES, AUTO_RECALIBRAR_SUELO, AUTO_SUELO_CADA_S,
-                    AUTO_SUELO_ALFA, AUTO_SUELO_MAX_MALO, AUTO_SUELO_MAX_SALTO, KERNEL, FUENTE, C_ROJO, C_VERDE, C_NARANJA, C_GRIS)
+                    AUTO_SUELO_ALFA, AUTO_SUELO_MAX_MALO, AUTO_SUELO_MAX_SALTO, KERNEL, FUENTE, C_ROJO, C_VERDE, C_NARANJA, C_GRIS, VIDEO_INFO)
 from memoria import mem
 from camara import fila_a_cm, cm_a_fila
 
@@ -100,6 +100,10 @@ def actualizar_obstaculo(info):
 def dibujar_obstaculos(frame, info, y_stop):
     """Linea naranja de frenado y el texto de estado del camino."""
     ancho = frame.shape[1]
+    if not VIDEO_INFO:                  # pantalla limpia: solo avisa cuando HAY un obstaculo confirmado
+        if mem.obstaculo:
+            cv2.putText(frame, "OBSTACULO ~" + str(int(info["obst_cm"] or 0)) + " cm", (10, 55), FUENTE, 0.7, C_ROJO, 2)
+        return frame
     cv2.line(frame, (0, y_stop), (ancho, y_stop), C_NARANJA, 1)
     cv2.putText(frame, "frena a " + str(int(OBST_STOP_CM)) + " cm", (ancho - 150, y_stop - 6), FUENTE, 0.5, C_NARANJA, 1)
     if mem.ref_suelo is None:

@@ -16,16 +16,16 @@ DEPURAR = False            # True = muestra solo los pixeles rojos y azules
 AREA_MINIMA = 300          # ignora manchas de color mas pequenas que esto
 FILTRAR_BLOQUES = False     # True = ignora lo que sea un BLOQUE grueso de color (robot azul, cajas, etc.). Las lineas de la pista son delgadas
 GROSOR_MAX_PX = 40         # ancho maximo (px) que puede tener una linea de la pista. Mas grueso que esto = no es linea, se ignora
-AREA_MIN_ANALISIS = 0    # borra manchas rojas/azules mas pequenas que esto (px) antes de analizar el carril. 0 = no borrar
-LARGO_MIN_PX = 0          # una linea de la pista es LARGA: manchas rojas/azules con menos de este largo (px) se ignoran. 0 = no revisar
-FILTRAR_FUERA_DE_PISTA = False  # True = el azul solo se acepta cerca de donde estaba la linea azul, y el rojo cerca de donde estaba la roja (frame anterior)
-COMPUERTA_MARGEN_REL = 0.35    # cuanto se deja pasar a cada lado de CADA linea, como fraccion del ancho del carril (menos = mas estricto). Era 0.20: con pocos FPS o al corregir, la pista se mueve mas que eso entre frames y la compuerta la borraba
-COMPUERTA_MARGEN_MIN_PX = 25   # margen minimo (px) a cada lado de cada linea
+AREA_MIN_ANALISIS = 60   # borra manchas rojas/azules mas pequenas que esto (px) antes de analizar el carril. 0 = no borrar
+LARGO_MIN_PX = 25         # una linea de la pista es LARGA: manchas rojas/azules con menos de este largo (px) se ignoran. 0 = no revisar
+FILTRAR_FUERA_DE_PISTA = True   # True = el azul solo se acepta cerca de donde estaba la linea azul, y el rojo cerca de donde estaba la roja (frame anterior)
+COMPUERTA_MARGEN_REL = 0.25    # cuanto se deja pasar a cada lado de CADA linea, como fraccion del ancho del carril (menos = mas estricto). Era 0.20: con pocos FPS o al corregir, la pista se mueve mas que eso entre frames y la compuerta la borraba
+COMPUERTA_MARGEN_MIN_PX = 20   # margen minimo (px) a cada lado de cada linea
 COMPUERTA_MARGEN_CURVA = 1.6   # en modo curva el margen se multiplica por esto (la pista se mueve mas entre frames y la franja esperada no sigue la curva)
-COMPUERTA_DENTRO_MIN = 0.45    # una mancha solo se acepta si al menos esta fraccion de ella cae dentro de la franja de su linea (si solo asoma un poco, es un objeto pegado y se borra completa)
+COMPUERTA_DENTRO_MIN = 0.55    # una mancha solo se acepta si al menos esta fraccion de ella cae dentro de la franja de su linea (si solo asoma un poco, es un objeto pegado y se borra completa)
 RESCATE_SIN_COMPUERTA = True   # True = si con la compuerta no se ve el carril, se reintenta EN EL MISMO FRAME sin compuerta (en vez de quedar ciego varios frames)
 SEMI_RECHAZOS_REAPRENDER = 12  # si la separacion roja-azul medida es 'rara' tantos frames seguidos en una franja, se olvida la aprendida y se reaprende (evita quedar atrapado con un valor malo)
-SEPARACION_TOL = 0       # si la distancia azul-roja difiere de la aprendida en mas de esta fraccion, una de las dos NO es de la pista y esa franja se salta. 0 = no revisar
+SEPARACION_TOL = 0.5     # si la distancia azul-roja difiere de la aprendida en mas de esta fraccion, una de las dos NO es de la pista y esa franja se salta. 0 = no revisar
 COMPUERTA_FRAMES_PERDIDO = 2   # si pierde el carril tantos frames seguidos, olvida la zona y vuelve a buscar en toda la imagen. DEBE ser MENOR que FRAMES_PERDIDO: si no, Nika se rinde (BUSCANDO) en el mismo frame en que la compuerta se abre
 FRANJAS = 10               # franjas horizontales para medir el carril
 ZONA_INICIO = 0.30         # ignora el 30% de arriba de la imagen
@@ -48,6 +48,76 @@ KERNEL_UNIR_V = np.ones((9, 3), np.uint8)
 ROJA_MARGEN_IZQ_CURVA_PX = 220   # como ROJA_MARGEN_IZQ_PX pero solo dentro de una curva (antes la roja de una curva a la IZQUIERDA se cortaba)
 SALTO_MAX_CURVA_PX = 140         # como SALTO_MAX_PX pero dentro de una curva
 
+# --- Que tanto caso le hace a las franjas LEJANAS (nuevo) ---
+# La curva (rumbo) se calcula con las RUMBO_MAX_FRANJAS franjas validas mas CERCANAS y, dentro de ellas, las
+# mas cercanas pesan mas. Asi un objeto o una linea lejana ya no mueve el volante. El numero que sale se
+# sigue expresando como antes (como si la recta midiera RUMBO_ESPAN_PX de alto), por eso CURVA_ENTRAR_PX,
+# las ganancias, etc. siguen valiendo igual.
+RUMBO_MAX_FRANJAS = 7      # cuantas franjas (las mas cercanas al robot) se usan para medir la curva
+RUMBO_PESO_CERCA = 3.0     # la franja mas cercana pesa esto veces mas que la mas lejana (1 = todas iguales)
+RUMBO_ESPAN_PX = 300       # alto de referencia con el que se expresa el rumbo (no lo cambies si no cambias todo lo demas)
+
+# --- Video y pantalla (nuevo) ---
+VIDEO_INFO = False         # False = pantalla LIMPIA (solo lo esencial). True = todos los textos y ayudas de depuracion (tam de tags, px de color, compuerta...)
+STREAM_ANCHO = 400         # ancho (px) del video que se ENVIA al navegador (el robot analiza siempre 640x480; esto solo baja el peso del streaming)
+STREAM_CALIDAD_JPG = 40    # calidad JPG del streaming (1-100). Menos = mas liviano y menos delay
+STREAM_FPS_MAX = 15        # maximo de cuadros por segundo que se dibujan y envian al navegador
+
+# --- Llegada a la estacion: avanzar unos cm MAS con los encoders (nuevo) ---
+DISTANCIA_EXTRA_CM = 30    # despues de reconocer la estacion avanza esta distancia (cm, medida con los encoders) y ahi si para. 0 = para de inmediato
+VELOCIDAD_EXTRA = 35       # velocidad (%) de ese ultimo tramo
+EXTRA_ANTICIPO_CM = 2.0    # manda frenar este poco ANTES de los 30 cm porque el robot aun se desliza al frenar (ajustalo si queda corto o largo)
+EXTRA_TIMEOUT_S = 8.0      # seguridad: si en este tiempo no completa la distancia (encoders sin leer, ruedas trabadas), frena igual
+
+# --- RECTA vs CURVA (nuevo) ---
+# En CURVA el robot se mide y se mueve exactamente como antes (mira lejos, suavizado de antes). En RECTA usa estos valores:
+# se guia mas por las franjas cercanas y corrige mas rapido. "Recta" = rumbo menor que CURVA_ENTRAR_PX y sin modo curva.
+PUNTOS_GUIA_RECTA = 2         # en recta el desvio se mide con las N franjas mas cercanas (en curva se usan PUNTOS_GUIA)
+GANANCIA_LATERAL_RECTA = 0.75
+ZONA_MUERTA_RECTA_PX = 10
+LATERAL_MAX_RECTA = 50
+SUAVIZADO_RECTA = 0.7
+# Los filtros mas estrictos (ignorar objetos de afuera) valen en RECTA. En CURVA (o entrando a una: rumbo del frame anterior
+# mayor que CURVA_PREVIA_FRAC * CURVA_ENTRAR_PX) se usan estos, mas flojos, porque en curva la pista se ve mas ancha, inclinada y corrida.
+CURVA_PREVIA_FRAC = 0.6
+COMPUERTA_MARGEN_REL_CURVA = 0.35
+COMPUERTA_MARGEN_MIN_PX_CURVA = 25
+COMPUERTA_DENTRO_MIN_CURVA = 0.45
+SEPARACION_TOL_CURVA = 0
+ANCHO_LINEA_TOL_CURVA = 2.0
+LARGO_MIN_PX_CURVA = 0        # en curva la linea sale del cuadro y queda en pedazos cortos: no se borran
+AREA_MIN_ANALISIS_CURVA = 0
+
+# --- Camara: cola de frames (nuevo) ---
+# False = como antes (no se saltan frames, mas FPS utiles para ver tags). True = siempre el frame mas nuevo (menos delay)
+# pero la camara puede entregar menos frames por segundo. Con BUFFERS bajos la cola vieja es corta y casi no hay delay.
+CAMARA_SIN_COLA = False
+CAMARA_BUFFERS = 3
+
+# --- Navegacion en RECTA: clasica o rapida (nuevo) ---
+# False = como antes de los ajustes de "corregir mas rapido" (error con 3 franjas, giro suave, mismo suavizado).
+# True  = usa los valores *_RECTA de arriba y los de aqui (se guia solo por lo cercano y corrige mas rapido).
+MODO_RECTA_RAPIDO = False
+GANANCIA_GIRO_RECTA_RAPIDA = 0.38
+ZONA_MUERTA_RUMBO_RECTA_RAPIDA_PX = 8
+
+# --- Que se dibuja en el video con la pantalla limpia (VIDEO_INFO = False) ---
+VIDEO_CARRIL = True        # True = dibuja las lineas roja/azul detectadas, el carril en verde y la linea azul del centro. False = casi nada
+
+# --- Tags 6 y 7 (indicaciones de giro) mas faciles de ver (nuevo) ---
+# Los tags se ven muy poco tiempo al pasar (a 25 px estan a ~14 cm). Para estos dos se acepta un tamano minimo menor.
+TAG_MIN_PX_ESPECIAL = {6: 16, 7: 16}
+
+# --- Camara: menos borron al moverse (nuevo) ---
+# Con la exposicion bloqueada se limita el tiempo de exposicion (menos borron = los tags se leen en movimiento) y se sube
+# la ganancia para que la imagen siga igual de clara (a cambio de algo mas de ruido). 0 = no limitar (como antes).
+EXPOSICION_MAX_US = 8000
+
+# --- Curvas de PISTA: abrirlas mas (nuevo) ---
+# Cuanto se corre el objetivo hacia AFUERA de la curva (px). Mas = curva mas abierta (menos se cierra).
+ABRIR_CURVA_DER_PX = 48    # curvas a la DERECHA (afuera = hacia la azul). Antes 35
+ABRIR_CURVA_IZQ_PX = 38    # curvas a la IZQUIERDA (afuera = hacia la roja; cuidado: mucho = se pega a la roja). Antes 35
+
 # --- Filtro de AGENTES EXTERNOS (medias rojas, zapatos azules... fuera de la pista) ---
 # No borra pixeles: en cada franja separa lo rojo y lo azul en GRUPOS y elige cuales son las lineas
 # de MI carril (la azul con la roja inmediatamente a su derecha, a la separacion aprendida).
@@ -56,10 +126,10 @@ SALTO_MAX_CURVA_PX = 140         # como SALTO_MAX_PX pero dentro de una curva
 FILTRO_AGENTES = True      # False = como la version antigua (promedia TODO lo rojo y TODO lo azul)
 FILTRO_FALLBACK = True     # True = si con el filtro no hay carril, reintenta sin el en el mismo frame
 CLUSTER_GAP_PX = 4         # columnas vacias que separan dos grupos de color distintos
-ANCHO_LINEA_TOL = 2.0      # un grupo mas ancho que esto x el ancho aprendido de la linea = linea + objeto pegado (se usa solo el borde de la linea)
-SEP_PAR_TOL = 0.6          # el par azul-roja debe tener la separacion aprendida (+-esta fraccion); si no, no son las dos lineas
+ANCHO_LINEA_TOL = 1.7      # un grupo mas ancho que esto x el ancho aprendido de la linea = linea + objeto pegado (se usa solo el borde de la linea)
+SEP_PAR_TOL = 0.4          # el par azul-roja debe tener la separacion aprendida (+-esta fraccion); si no, no son las dos lineas
 SEP_PAR_TOL_PEGADO = 0.12  # igual, pero cuando uno de los dos grupos es anormalmente ancho (objeto pegado o suelto): mucho mas estricto
-SALTO_MAX_PX = 90          # con una sola linea visible, se queda con el grupo mas cercano al frame anterior (max. este salto)
+SALTO_MAX_PX = 70          # con una sola linea visible, se queda con el grupo mas cercano al frame anterior (max. este salto)
 PRIOR_FRAMES_MAX = 8       # frames sin carril antes de olvidar donde estaban las lineas
 
 # --- Suelo: re-aprendizaje automatico (evita tener que pulsar 'Calibrar suelo' a mano) ---
@@ -79,9 +149,9 @@ CURVA_ENTRAR_PX = 30       # si la curva (rumbo) pasa de esto, es una curva
 CURVA_SALIR_PX = 15        # si la curva baja de esto, ya es recta
 CURVA_FRAMES_ENTRAR = 3    # frames seguidos para entrar en modo curva
 CURVA_FRAMES_SALIR = 8     # frames seguidos de recta para salir del modo curva
-ABRIR_CURVA_PX = 35        # cuanto se abre la curva hacia afuera (px). 0 = no se abre. Era 45 (se acercaba demasiado a la roja). En una curva a la IZQUIERDA 'afuera' es hacia la ROJA; en una a la derecha, hacia la azul
+ABRIR_CURVA_PX = 35        # (ya no se usa directo: ver ABRIR_CURVA_DER_PX y ABRIR_CURVA_IZQ_PX) | cuanto se abre la curva hacia afuera (px). 0 = no se abre. Era 45 (se acercaba demasiado a la roja). En una curva a la IZQUIERDA 'afuera' es hacia la ROJA; en una a la derecha, hacia la azul
 CURVA_SESGO_ROJA_PX = 0    # empuje EXTRA hacia la linea roja en cualquier curva (px). Util si quieres ir pegado a la roja tambien en curvas a la derecha. Negativo = se aleja de la roja
-GIRO_MIN_CURVA = 18        # giro minimo (%) que mantiene dentro de una curva aunque la camara ya vea recta adelante (evita irse de largo al SALIR). 0 = apagado
+GIRO_MIN_CURVA = 14        # giro minimo (%) que mantiene dentro de una curva aunque la camara ya vea recta adelante (evita irse de largo al SALIR). 0 = apagado
 VELOCIDAD_MAX_CURVA = 55   # velocidad maxima (%) mientras esta en modo curva (no acelera antes de terminar de salir)
 CURVA_PERDIDA_S = 1.2      # si pierde las lineas en una curva, sigue girando este tiempo antes de buscar
 COMPENSAR_CENTRO = False    # True = mide el desvio en el CENTRO FISICO del robot (no en lo que ve la camara)
@@ -95,12 +165,12 @@ MIN_PX_UNA_LINEA = 80      # pixeles minimos para seguir el carril con UNA sola 
 VELOCIDAD_AUTO = 70        # velocidad de avance en recta (0-100)
 VELOCIDAD_CURVA_MIN = 40   # velocidad minima en curvas cerradas
 K_CURVA = 0.25             # % de velocidad que se quita por cada pixel de curva (rumbo)
-GANANCIA_LATERAL = 0.5     # % de desplazamiento lateral por cada pixel de desvio
+GANANCIA_LATERAL = 0.5    # % de desplazamiento lateral por cada pixel de desvio
 LATERAL_MAX = 40           # maximo desplazamiento lateral (%)
 GANANCIA_GIRO_RECTA = 0.30  # giro por pixel de curva cuando va en RECTA (rumbo menor que CURVA_ENTRAR_PX): el valor de siempre, para que centre bien
 ZONA_MUERTA_RUMBO_RECTA_PX = 12  # en recta, si la curva es menor que esto no gira (como antes). Dentro de una curva se usa ZONA_MUERTA_RUMBO_PX
 PUNTOS_GUIA = 3            # cuantos puntos guia (franjas validas MAS CERCANAS al robot) se promedian para el desvio del centro del carril
-GANANCIA_GIRO = 0.45       # % de giro por cada pixel de curva (rumbo). 0 = no sigue curvas girando
+GANANCIA_GIRO = 0.38       # % de giro por cada pixel de curva (rumbo). 0 = no sigue curvas girando
 GIRO_MAX = 50              # maximo giro (%)
 ZONA_MUERTA_PX = 20        # si el desvio es menor que esto, no corrige el desplazamiento
 ZONA_MUERTA_RUMBO_PX = 8  # si la curva es menor que esto, no gira
@@ -143,10 +213,10 @@ META_MIN_VISTAS = 2        # basta verla en este numero de esos frames (no tiene
 META_PERDIDA_RATIO = 0.5   # si la meta desaparece habiendola visto al menos a esta fraccion de TAG_PX_A_PARAR, cuenta como llegada
 
 # --- Comunicacion ---
-TELEMETRIA_S = 0.2         # cada cuanto se leen los encoders
+TELEMETRIA_S = 0.08        # cada cuanto se leen los encoders
 FALLOS_COMUNICACION = 5    # lecturas fallidas seguidas para dar por perdida a la ESP32
 
-# --- Tag 13: INDICACION OBLIGATORIA de desvio ---
+# --- Tags de indicacion (6): cuando aplica ---
 # Al confirmar el tag 13: si la orden es ir a las estaciones de DESCARGA 3 o 4, Nika DEBE girar a la
 # izquierda (aunque pierda el carril un momento). Si la orden es cualquier otra, sigue derecho.
 TAG_INDICACION = 6          # tag que obliga a girar a la izquierda cuando la orden es descarga 3 o 4 (solo indicacion; ya NO es una orden)
@@ -154,30 +224,25 @@ TAG13_VENTANA = 10         # para reconocer el 13 se miran los ultimos N frames 
 TAG13_MIN_VISTAS = 1       # (solo para el texto del video) ya basta verlo UNA vez
 TAG13_MEMORIA_S = 2.0      # una vez visto el tag, cuenta como 'visto' durante estos segundos, aunque en ese momento Nika estuviera esquivando, buscando, etc.
 TAG13_IZQUIERDA_ESTACIONES = (4, 5)  # estaciones (descarga 3 y 4) para las que el 13 manda girar a la izquierda
-TAG13_PX_GIRAR = 0         # tamano (px) del tag 13 al que EMPIEZA el giro (lo ves en el video como 'tam xx px'). 0 = gira apenas lo confirma  <-- CALIBRAR
 TAG13_PERDIDA_RATIO = 0.5  # si el tag 13 desaparece (sale de la imagen) habiendo llegado a esta fraccion de TAG13_PX_GIRAR, gira igual
-TAG13_AVANCE = 40          # velocidad mientras gira (0 = gira en el lugar; con avance, TAG13_GIRO no debe pasar de AVANCE-5)
-TAG13_GIRO = 35            # fuerza del giro a la izquierda (%)
-TAG13_GIRO_MIN_S = 1.0     # el giro dura AL MENOS esto, ignorando el carril (evita volver a enganchar el carril viejo)  <-- CALIBRAR
-TAG13_GIRO_MAX_S = 6.0     # si en este tiempo no encuentra el carril, deja de girar a ciegas y pasa a buscarlo (primero a la izquierda)
-TAG13_FRAMES_OK = 5        # frames seguidos viendo un carril centrado para dar el giro por terminado
-TAG13_ERROR_OK_PX = 120    # el carril nuevo cuenta si su desvio es menor que esto (px)
 
-GIRO_TAG_NUEVO = True   # True = giro por tag nuevo (curva avanzando). False = el de tu V7 original (para comparar si algo empeoro)
-# --- Giro por tag (6 y 7): curva AVANZANDO, sin girar sobre su propio eje ---
-# Cada tag tiene su propio ajuste (un numero por tag). Dos formas de disparar la curva:
-#   * Tag SIN entrada en TAG_GIRO_RETRASO_S (el 6): gira cuando el tag mide TAG_GIRO_PX px (0 = apenas lo ve).
-#   * Tag CON entrada en TAG_GIRO_RETRASO_S (el 7): sigue avanzando hasta DEJAR DE VERLO (se acerco tanto que
-#     salio de la imagen) y empieza a girar RETRASO segundos despues de perderlo. TAG_GIRO_PX es entonces
-#     el tamano minimo que debio alcanzar antes de perderse (si se pierde mas chico, era un parpadeo y lo ignora).
-TAG_GIRO_PX = {6: 40, 7: 60}             # <-- CALIBRAR el 7: mira en el video el mayor 'tam xx px' que alcanza antes de desaparecer y pon algo un poco menor
-TAG_GIRO_RETRASO_S = {6: 0.4, 7: 0.5}           # segundos que sigue avanzando DESPUES de dejar de ver el tag, antes de girar. Mas = gira mas tarde/mas cerca
-TAG_GIRO_MEMORIA_S = 1.5                # si el tag parpadea (deja de verse), sigue 'armado' este tiempo (debe ser MAYOR que cualquier RETRASO)
-VELOCIDAD_APROX_TAG = 45                # velocidad maxima mientras se acerca a un tag de giro (ya lo vio pero aun no empieza la curva)
-TAG_GIRO_AVANCE = {6: 55, 7: 55}        # velocidad de avance DURANTE la curva (%). Nunca se queda quieto
-TAG_GIRO_ROT = {6: 18, 7: 22}           # giro a la izquierda durante la curva (%). Mayor = curva mas cerrada. Mantenlo menor que el avance - 5 (ej. avance 50 -> giro max 45)
-TAG_GIRO_MIN_S = {6: 1.6, 7: 3.5}       # la curva dura AL MENOS esto (s), ignorando el carril. Si gira poco, sube este numero
-TAG_GIRO_RAMPA_S = 0.6                  # segundos que tarda el giro en llegar a su valor completo (evita el tiron al empezar). 0 = sin rampa
+# --- Tags 6 y 7: AVANZAR unos cm y GIRAR 90 grados a la izquierda EN EL SITIO ---
+# Secuencia: ve el tag -> cuando el tag mide TAG_GIRO_PX px EMPIEZA a contar -> avanza TAG_AVANCE_CM[tag] cm (encoders)
+#            -> frena un instante -> gira 90 grados a la izquierda sobre su eje -> sigue el carril nuevo.
+# El tag 6 solo lo hace si la orden es ir a descarga 3 o 4 (TAG13_IZQUIERDA_ESTACIONES). El 7 siempre.
+TAG_GIRO_PX = {6: 25, 7: 60}            # tamano (px) del tag al que EMPIEZA a contar el avance. Si el tag desaparece antes (sale de la imagen) habiendo llegado a la mitad de este tamano, cuenta igual  <-- CALIBRAR
+TAG_AVANCE_CM = {6: 20, 7: 40}          # cm que avanza (medidos con los encoders) desde ese momento, antes de girar
+TAG_AVANCE_VEL = 35                     # velocidad (%) durante ese avance
+TAG_AVANCE_SEGUIR_CARRIL = True         # True = mientras avanza sigue corrigiendo con el carril (si lo ve). False = avanza recto sin mirar
+TAG_AVANCE_ANTICIPO_CM = 2.0            # manda frenar este poco ANTES de completar los cm (todavia se desliza al frenar)
+TAG_PAUSA_S = 0.3                       # frena este tiempo entre el avance y el giro (que se asiente antes de girar)
+GIRO_90_CM = 29.0                       # <-- CALIBRAR: recorrido medio de cada rueda (cm) para girar 90 grados. Se calibra con /probar_giro (ver explicacion)
+GIRO_VEL = 35                           # fuerza (%) del giro en el sitio
+GIRO_ANTICIPO_CM = 2.0                  # manda frenar este poco antes de completar los 90 grados (el giro aun se desliza al frenar)
+TAG_AVANCE_TIMEOUT_S = 6.0              # seguridad: si el avance no se completa en este tiempo, se detiene
+TAG_GIRO_TIMEOUT_S = 6.0                # seguridad: si el giro no se completa en este tiempo, se detiene
+TAG_GIRO_MEMORIA_S = 1.5                # si el tag parpadea (deja de verse), sigue 'armado' este tiempo
+VELOCIDAD_APROX_TAG = 45                # velocidad maxima mientras se acerca a un tag de giro (ya lo vio pero aun no empieza el avance)
 
 # --- Final de carrera (sensor de carga) ---
 PIN_FINAL_CARRERA = 18     # GPIO18 = pin fisico 12 (el otro terminal va a GND)

@@ -20,7 +20,11 @@ from config import (ROJO_1, ROJO_2, AZUL_CLARO, KERNEL, FUENTE, C_ROJO, C_CELEST
                     FILTRO_AGENTES, FILTRO_FALLBACK, CLUSTER_GAP_PX, ANCHO_LINEA_TOL, SEP_PAR_TOL,
                     SALTO_MAX_PX, PRIOR_FRAMES_MAX, SEP_PAR_TOL_PEGADO,
                     USAR_HISTERESIS_COLOR, ROJO_DEBIL_1, ROJO_DEBIL_2, AZUL_DEBIL, KERNEL_FINO, KERNEL_UNIR_V,
-                    ROJA_MARGEN_IZQ_CURVA_PX, SALTO_MAX_CURVA_PX)
+                    ROJA_MARGEN_IZQ_CURVA_PX, SALTO_MAX_CURVA_PX,
+                    RUMBO_MAX_FRANJAS, RUMBO_PESO_CERCA, RUMBO_ESPAN_PX, VIDEO_INFO,
+                    PUNTOS_GUIA_RECTA, CURVA_ENTRAR_PX, CURVA_PREVIA_FRAC, COMPUERTA_MARGEN_REL_CURVA,
+                    COMPUERTA_MARGEN_MIN_PX_CURVA, COMPUERTA_DENTRO_MIN_CURVA, SEPARACION_TOL_CURVA, ANCHO_LINEA_TOL_CURVA,
+                    LARGO_MIN_PX_CURVA, AREA_MIN_ANALISIS_CURVA, VIDEO_CARRIL)
 from memoria import mem
 from camara import fila_a_cm, HORIZ_Y
 
@@ -28,6 +32,12 @@ from camara import fila_a_cm, HORIZ_Y
 # =====================================================================
 #  1) Segmentacion por color
 # =====================================================================
+def en_zona_curva():
+    """True si Nika esta en una curva o entrando a una (por el rumbo del frame anterior). En curva los filtros
+    son mas flojos (la pista se ve mas ancha, inclinada y corrida) y las medidas son las de siempre."""
+    return mem.modo_curva or abs(mem.ultimo_info.get("rumbo", 0.0)) >= CURVA_PREVIA_FRAC * CURVA_ENTRAR_PX
+
+
 def limpiar(mascara):
     """Quita puntitos sueltos (OPEN) y tapa huecos pequenos (CLOSE)."""
     mascara = cv2.morphologyEx(mascara, cv2.MORPH_OPEN, KERNEL_FINO)     # 3x3: ya no borra las lineas lejanas (delgadas)
@@ -76,12 +86,14 @@ def quitar_bloques(mascara):
 def quitar_manchas_chicas(mascara):
     """Borra las manchas pequenas o CORTAS (ruido, cubos, objetos sueltos). Una linea de la pista
     es larga: si la mancha mide menos de LARGO_MIN_PX en su lado mas largo, no es una linea."""
-    if AREA_MIN_ANALISIS <= 0 and LARGO_MIN_PX <= 0:
+    area_min, largo_min = ((AREA_MIN_ANALISIS_CURVA, LARGO_MIN_PX_CURVA) if en_zona_curva()
+                           else (AREA_MIN_ANALISIS, LARGO_MIN_PX))
+    if area_min <= 0 and largo_min <= 0:
         return mascara
     n, etiquetas, stats, _ = cv2.connectedComponentsWithStats(mascara, connectivity=8)
     area = stats[1:, cv2.CC_STAT_AREA]
     largo = np.maximum(stats[1:, cv2.CC_STAT_WIDTH], stats[1:, cv2.CC_STAT_HEIGHT])
-    chicas = np.where((area < AREA_MIN_ANALISIS) | (largo < LARGO_MIN_PX))[0] + 1
+    chicas = np.where((area < area_min) | (largo < largo_min))[0] + 1
     if len(chicas) == 0:
         return mascara
     mascara = mascara.copy()
@@ -125,7 +137,11 @@ def crear_compuerta(ancho, alto):
     c = mem.compuerta
     if not FILTRAR_FUERA_DE_PISTA or c is None or mem.estado == "BUSCANDO":
         return None
-    margen = COMPUERTA_MARGEN_REL * (c["xd"] - c["xi"]) + COMPUERTA_MARGEN_MIN_PX   # margen en cada franja
+    if en_zona_curva():
+        rel, minimo = COMPUERTA_MARGEN_REL_CURVA, COMPUERTA_MARGEN_MIN_PX_CURVA
+    else:
+        rel, minimo = COMPUERTA_MARGEN_REL, COMPUERTA_MARGEN_MIN_PX
+    margen = rel * (c["xd"] - c["xi"]) + minimo      # margen en cada franja
     if mem.modo_curva:
         margen = margen * COMPUERTA_MARGEN_CURVA          # en curva la pista se corre mas entre frames
     return {"azul": _banda_vertical(c["xi"], c["ys"], margen, ancho, alto),
@@ -141,7 +157,7 @@ def _quedarse_con_lo_de_adentro(mascara, banda):
         return mascara, np.zeros_like(mascara)
     dentro = np.bincount(etiquetas[banda > 0].ravel(), minlength=n)    # pixeles de cada mancha dentro de la franja
     total = np.bincount(etiquetas.ravel(), minlength=n)
-    buenas = dentro >= COMPUERTA_DENTRO_MIN * np.maximum(total, 1)
+    buenas = dentro >= (COMPUERTA_DENTRO_MIN_CURVA if en_zona_curva() else COMPUERTA_DENTRO_MIN) * np.maximum(total, 1)
     buenas[0] = False                                                   # la etiqueta 0 es el fondo
     se_queda = np.where(buenas[etiquetas] & (banda > 0), 255, 0).astype(np.uint8)
     return se_queda, cv2.bitwise_and(mascara, cv2.bitwise_not(se_queda))
@@ -294,7 +310,7 @@ def _grupos(mascara, y1, y2, x_min, color, i, ys):
         ancho_eq = masa / float(max(int(filas.sum()), 1))      # ancho medio por fila (no depende de la inclinacion)
         x = int((g * cuenta).sum() / masa) + x_min
         pegado = False
-        if w_esp is not None and ancho_eq > ANCHO_LINEA_TOL * w_esp:
+        if w_esp is not None and ancho_eq > (ANCHO_LINEA_TOL_CURVA if en_zona_curva() else ANCHO_LINEA_TOL) * w_esp:
             pegado = True
             b = bloque[filas]
             if color == "roja":     # el carril esta a la izquierda de la roja: vale su borde izquierdo
@@ -317,7 +333,7 @@ def _mejor_solo(grupos, color, i):
     previo = (mem.prev_xr if color == "roja" else mem.prev_xa)[i]
     if previo is not None:
         g = min(grupos, key=lambda g: abs(g["x"] - previo))
-        salto = SALTO_MAX_CURVA_PX if mem.modo_curva else SALTO_MAX_PX
+        salto = SALTO_MAX_CURVA_PX if en_zona_curva() else SALTO_MAX_PX
         return g if abs(g["x"] - previo) <= salto else None
     return min(grupos, key=lambda g: g["x"]) if color == "roja" else max(grupos, key=lambda g: g["x"])
 
@@ -426,8 +442,9 @@ def _analizar(rojo, azul, ancho, alto, filtro):
             if ROJA_A_LA_DERECHA:
                 nuevo = abs(nuevo)
             conocida = semi_estimada(i)
-            if (SEPARACION_TOL > 0 and conocida is not None and
-                    abs(abs(nuevo) - abs(conocida)) > SEPARACION_TOL * abs(conocida)):
+            sep_tol = SEPARACION_TOL_CURVA if en_zona_curva() else SEPARACION_TOL
+            if (sep_tol > 0 and conocida is not None and
+                    abs(abs(nuevo) - abs(conocida)) > sep_tol * abs(conocida)):
                 # azul y roja no estan a la distancia de siempre: una NO es de la pista, esta franja se salta.
                 # Pero si pasa muchos frames seguidos, lo raro es el valor aprendido: se olvida y se reaprende.
                 mem.semi_rechazos[i] += 1
@@ -468,6 +485,7 @@ def _analizar(rojo, azul, ancho, alto, filtro):
 
     res = {"valido": len(centros) >= 2, "centros": centros, "izq": izq, "der": der,
            "tipos": tipos, "lineas": "ninguna", "error": 0.0, "error_camara": 0.0, "rumbo": 0.0,
+           "error_recta": 0.0, "rumbo_recta": 0.0,
            "ignorados": ignorados, "fallback": False}
     if filtro:
         if res["valido"]:
@@ -491,6 +509,7 @@ def _analizar(rojo, azul, ancho, alto, filtro):
         e_centro = error_en_centro(centros, ancho, y_inicio, alto_franja)
         if e_centro is not None:
             res["error"] = e_centro                            # desvio en el centro fisico del robot
+    # --- RUMBO de siempre: todas las franjas, sin pesos (es el que decide si hay curva y como se toma) ---
     if len(centros) >= 3:                                     # curva = cuanto se corre el carril hacia un lado
         xs = np.array([c for c, _ in centros], dtype=float)
         yy = np.array([y for _, y in centros], dtype=float)
@@ -498,6 +517,20 @@ def _analizar(rojo, azul, ancho, alto, filtro):
         res["rumbo"] = float(-pendiente * (yy.max() - yy.min()))
     else:
         res["rumbo"] = float(centros[0][0] - centros[-1][0])
+    # --- Medidas SOLO PARA RECTAS: se guian mas por las franjas cercanas y casi no hacen caso a las lejanas ---
+    cerca_r = centros[-max(1, PUNTOS_GUIA_RECTA):]
+    res["error_recta"] = sum(c for c, _ in cerca_r) / len(cerca_r) - ancho / 2.0
+    res["rumbo_recta"] = res["rumbo"]
+    if len(centros) >= 3:
+        usados = centros[-max(3, RUMBO_MAX_FRANJAS):]          # solo las franjas mas CERCANAS
+        xs = np.array([c for c, _ in usados], dtype=float)
+        yy = np.array([y for _, y in usados], dtype=float)
+        span = float(yy.max() - yy.min())
+        t = (yy - yy.min()) / max(1.0, span)                   # 0 = la mas lejana usada ... 1 = la mas cercana
+        pesos = np.sqrt(1.0 + (RUMBO_PESO_CERCA - 1.0) * t)    # las cercanas pesan mas en el ajuste
+        pendiente = np.polyfit(yy, xs, 1, w=pesos)[0]
+        espan = RUMBO_ESPAN_PX if span >= 120 else span        # con muy pocas franjas no se extrapola (seria puro ruido)
+        res["rumbo_recta"] = float(-pendiente * espan)
     return res
 
 
@@ -539,6 +572,17 @@ def crear_corredor(car, ancho, alto):
 def dibujar_segmentacion(frame, seg):
     """DEPURAR, bloques ignorados y contornos de las lineas roja y azul. Devuelve el frame."""
     rojo, azul = seg["rojo"], seg["azul"]
+    if not VIDEO_INFO and not DEPURAR:
+        if VIDEO_CARRIL:                # pantalla limpia: solo los contornos de las lineas roja y azul detectadas
+            for mascara, color, nombre in ((rojo, C_ROJO, "Linea roja"), (azul, C_CELESTE, "Linea azul")):
+                contornos, _ = cv2.findContours(mascara, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                for cnt in contornos:
+                    if cv2.contourArea(cnt) < AREA_MINIMA:
+                        continue
+                    cv2.drawContours(frame, [cnt], -1, color, 2)
+                    x, y, w, h = cv2.boundingRect(cnt)
+                    cv2.putText(frame, nombre, (x, max(y - 8, 20)), FUENTE, 0.5, color, 1)
+        return frame
     if DEPURAR:
         frame = cv2.bitwise_and(frame, frame, mask=cv2.bitwise_or(rojo, azul))
         cv2.putText(frame, "grosor linea: roja " + str(int(seg["grosor_r"])) + " px, azul " + str(int(seg["grosor_a"])) +
@@ -586,6 +630,19 @@ def dibujar_segmentacion(frame, seg):
 
 def dibujar_carril(frame, car, ancho, alto):
     """Marca central, poligono verde del carril, linea de centros y texto. Devuelve el frame."""
+    if not VIDEO_INFO:                  # pantalla limpia: carril verde + linea azul del centro (o el aviso si no hay carril)
+        if car["valido"]:
+            if VIDEO_CARRIL:
+                poligono = np.array(car["izq"] + car["der"][::-1], np.int32)
+                capa = frame.copy()
+                cv2.fillPoly(capa, [poligono], C_VERDE)
+                frame = cv2.addWeighted(capa, 0.3, frame, 0.7, 0)
+                cv2.polylines(frame, [np.array(car["centros"], np.int32)], False, C_AZUL, 3)
+                for (cx, cy), tipo in zip(car["centros"], car["tipos"]):
+                    cv2.circle(frame, (int(cx), int(cy)), 5, C_AZUL if tipo == "ambas" else C_MAGENTA, -1)
+        else:
+            cv2.putText(frame, "SIN CARRIL", (10, 25), FUENTE, 0.6, C_ROJO, 2)
+        return frame
     cv2.line(frame, (ancho // 2, alto - 40), (ancho // 2, alto - 10), C_BLANCO, 2)
     for (x0, y1, x1, y2) in car.get("ignorados", []):      # grupos de color que el filtro NO tomo como linea
         cv2.rectangle(frame, (x0, y1), (x1, y2), C_GRIS, 1)

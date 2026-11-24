@@ -46,7 +46,10 @@ class Memoria:
         self.lado_estaciones = None     # "izquierda" cuando el tag 13 mando girar a la izquierda
         self.visto13_t = 0.0            # ultima vez (hora) que la camara vio el tag de indicacion
         self.hist13 = []                # tamano del tag 13 en los ultimos frames (None = no se vio)
-        self.tag_giro_activo = None
+        self.tag_giro_activo = None     # tag (6 o 7) cuya maniobra (avanzar + girar 90) esta en marcha; -1 = prueba de giro
+        self.fase_tag = None            # fase de la maniobra: "AVANCE" | "PAUSA" | "GIRO"
+        self.tag_ini_cm = None          # lectura de los encoders (cm) al empezar la fase actual
+        self.t_fase = 0.0               # hora en que empezo la fase actual
         self.ultimo_giro_tag = {}
         self.t13 = None                 # tag 13: None = no visto | "armado" | "girando" | "hecho"
         self.t13_inicio = 0.0
@@ -63,6 +66,8 @@ class Memoria:
         self.t_libre = None
         self.ultima_accion = "-"
         # Llegada a la meta
+        self.extra_inicio_cm = None     # lectura de los 4 encoders (cm) al reconocer la estacion: de ahi se miden los cm extra
+        self.t_extra = 0.0              # hora en que empezo el tramo extra
         self.ultimo_tam_meta = 0.0      # ultimo tamano (px) con el que se vio el tag de la meta
         self.frames_sin_meta = 0        # frames seguidos sin ver el tag de la meta
         self.hist_meta = []             # tamano del tag de la meta en los ultimos frames (None = no se vio)

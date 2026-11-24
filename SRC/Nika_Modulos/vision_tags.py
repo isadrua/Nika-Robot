@@ -8,7 +8,8 @@ import cv2
 import numpy as np
 
 from config import (TAG_INDICACION, TAGS, FAMILIAS_ACTIVAS, TAG_MIN_PX, PARAR_A_CM, TAG_PX_A_PARAR, META_VENTANA,
-                    FUENTE, C_VERDE, C_NARANJA, C_AZUL, C_GRIS, C_CELESTE, C_AMARILLO)
+                    FUENTE, C_VERDE, C_NARANJA, C_AZUL, C_GRIS, C_CELESTE, C_AMARILLO, VIDEO_INFO,
+                    TAG_MIN_PX_ESPECIAL, TAG13_IZQUIERDA_ESTACIONES)
 from memoria import mem
 
 _familias = {
@@ -44,7 +45,7 @@ def detectar_tags(gris, escala=1.0):
                 continue
             puntos = esq.reshape(4, 2).astype(np.float32) / escala
             tamano = cv2.arcLength(puntos.reshape(-1, 1, 2), True) / 4.0
-            if tamano < TAG_MIN_PX:
+            if tamano < TAG_MIN_PX_ESPECIAL.get(id_tag, TAG_MIN_PX):
                 continue
             encontrados.append((id_tag, puntos.astype(np.int32), tamano))
     return encontrados
@@ -55,12 +56,15 @@ def dibujar_tags(frame, encontrados):
     for id_tag, p, tamano in encontrados:
         tipo = TAGS[id_tag][1]
         color = C_VERDE if tipo == "IDENTIFICACION" else (C_AMARILLO if tipo == "INDICACION" else C_NARANJA)
-        texto = "ID " + str(id_tag) + "  tam " + str(int(tamano)) + " px"   # el tamano sirve para calibrar TAG_PX_A_PARAR
+        texto = "ID " + str(id_tag)
         grosor = 3
-        if id_tag == mem.meta:      # el tag de la meta se resalta y muestra la distancia
+        if VIDEO_INFO:
+            texto += "  tam " + str(int(tamano)) + " px"   # el tamano sirve para calibrar TAG_PX_A_PARAR
+        if id_tag == mem.meta:      # el tag de la meta se resalta
             color = C_AZUL
             grosor = 5
-            texto += "  META  ~" + str(int(tag_a_cm(tamano))) + " cm"
+            if VIDEO_INFO:
+                texto += "  META  ~" + str(int(tag_a_cm(tamano))) + " cm"
         cv2.polylines(frame, [p.reshape(-1, 1, 2)], True, color, grosor)
         cv2.putText(frame, texto, (int(p[0][0]), max(int(p[0][1]) - 10, 20)),
                     FUENTE, 0.7, color, 2)
@@ -69,6 +73,22 @@ def dibujar_tags(frame, encontrados):
 
 def dibujar_estado_meta(frame):
     """Escribe si Nika tiene una orden y que tan cerca esta de frenar en la meta."""
+    if not VIDEO_INFO:
+        # pantalla limpia: solo el estado de los tags de giro (6 y 7), para saber por que gira o por que no
+        vistos = mem.ultimo_info.get("tags", {})
+        y = 80
+        for tag in (TAG_INDICACION, 7):
+            texto = None
+            if mem.tag_giro_activo == tag:
+                texto = "TAG %d: %s" % (tag, mem.ultima_accion)
+            elif tag in mem.armado_tam:
+                texto = "TAG %d: visto (mayor %d px): giro al pasarlo" % (tag, int(mem.armado_tam[tag]))
+            elif tag == TAG_INDICACION and tag in vistos and mem.meta not in TAG13_IZQUIERDA_ESTACIONES:
+                texto = ("TAG %d visto pero IGNORADO: " % tag) + ("sin orden" if mem.meta is None else "la orden no es descarga 3 ni 4")
+            if texto:
+                cv2.putText(frame, texto, (10, y), FUENTE, 0.55, C_AMARILLO, 2)
+                y += 22
+        return frame
     if mem.meta is None:
         estaciones = [i for i in mem.ultimo_info.get("tags", {}) if 0 <= i <= 5]
         if estaciones:

@@ -10,8 +10,9 @@ import time
 
 from config import (VELOCIDAD_AUTO, VELOCIDAD_CURVA_MIN, K_CURVA, GANANCIA_LATERAL, GANANCIA_GIRO, GANANCIA_GIRO_RECTA, ZONA_MUERTA_RUMBO_RECTA_PX,
                     ZONA_MUERTA_PX, ZONA_MUERTA_RUMBO_PX, LATERAL_MAX, GIRO_MAX, SUAVIZADO,
-                    ABRIR_CURVA_PX, GIRO_MIN_CURVA, VELOCIDAD_MAX_CURVA, CURVA_SESGO_ROJA_PX, CURVA_ENTRAR_PX, CURVA_SALIR_PX, CURVA_FRAMES_ENTRAR,
-                    CURVA_FRAMES_SALIR, PERIODO_CMD_S)
+                    ABRIR_CURVA_DER_PX, ABRIR_CURVA_IZQ_PX, GIRO_MIN_CURVA, VELOCIDAD_MAX_CURVA, CURVA_SESGO_ROJA_PX, CURVA_ENTRAR_PX, CURVA_SALIR_PX, CURVA_FRAMES_ENTRAR,
+                    CURVA_FRAMES_SALIR, PERIODO_CMD_S, GANANCIA_LATERAL_RECTA, ZONA_MUERTA_RECTA_PX, LATERAL_MAX_RECTA, SUAVIZADO_RECTA,
+                    MODO_RECTA_RAPIDO, GANANCIA_GIRO_RECTA_RAPIDA, ZONA_MUERTA_RUMBO_RECTA_RAPIDA_PX)
 from memoria import mem
 import comunicacion
 
@@ -82,20 +83,31 @@ def calcular_mando(info):
        - curva (rumbo)  -> giro, y en curvas cerradas baja la velocidad
     Todo se suaviza y se limita para que ninguna rueda invierta su giro mientras
     avanza (cada inversion es un pico de corriente)."""
-    error = info["error"]
-    rumbo = info["rumbo"]
+    # CURVA: se mide y se mueve como siempre (error con 3 franjas, rumbo con todas). RECTA: valores mas rapidos
+    # y mirando casi solo lo cercano. "Curva" = modo curva o rumbo grande (el rumbo de siempre decide).
+    zona_curva = mem.modo_curva or abs(info["rumbo"]) >= CURVA_ENTRAR_PX
+    if zona_curva or not MODO_RECTA_RAPIDO:
+        error, rumbo = info["error"], info["rumbo"]
+        gan_lat, zm_lat, lat_max, suav = GANANCIA_LATERAL, ZONA_MUERTA_PX, LATERAL_MAX, SUAVIZADO
+    else:
+        error, rumbo = info.get("error_recta", info["error"]), info.get("rumbo_recta", info["rumbo"])
+        gan_lat, zm_lat, lat_max, suav = GANANCIA_LATERAL_RECTA, ZONA_MUERTA_RECTA_PX, LATERAL_MAX_RECTA, SUAVIZADO_RECTA
     if mem.modo_curva:
         # se abre la curva: el objetivo se corre hacia AFUERA (a la izquierda en una curva a la
         # derecha y al reves). Mas fuerte cuanto mas cerrada es la curva.
         # Ademas, el sesgo extra hacia la roja (si se configura) vale para las curvas a ambos lados.
         fuerza = min(1.0, abs(rumbo) / (2.0 * CURVA_ENTRAR_PX))
-        error = error - mem.curva_dir * ABRIR_CURVA_PX * fuerza + CURVA_SESGO_ROJA_PX * fuerza
-    lat = 0.0 if abs(error) < ZONA_MUERTA_PX else error * GANANCIA_LATERAL
+        abrir = ABRIR_CURVA_DER_PX if mem.curva_dir > 0 else ABRIR_CURVA_IZQ_PX
+        error = error - mem.curva_dir * abrir * fuerza + CURVA_SESGO_ROJA_PX * fuerza
+    lat = 0.0 if abs(error) < zm_lat else error * gan_lat
     # En RECTA (sin curva) se usa el giro suave de siempre; asi no zigzaguea y centra bien. En cuanto la
     # curva es seria (rumbo >= CURVA_ENTRAR_PX) o ya esta en modo curva, se usa el giro fuerte de curvas.
-    zona_curva = mem.modo_curva or abs(rumbo) >= CURVA_ENTRAR_PX
-    gan_giro = GANANCIA_GIRO if zona_curva else GANANCIA_GIRO_RECTA
-    zona_muerta = ZONA_MUERTA_RUMBO_PX if zona_curva else ZONA_MUERTA_RUMBO_RECTA_PX
+    if zona_curva:
+        gan_giro, zona_muerta = GANANCIA_GIRO, ZONA_MUERTA_RUMBO_PX
+    elif MODO_RECTA_RAPIDO:
+        gan_giro, zona_muerta = GANANCIA_GIRO_RECTA_RAPIDA, ZONA_MUERTA_RUMBO_RECTA_RAPIDA_PX
+    else:
+        gan_giro, zona_muerta = GANANCIA_GIRO_RECTA, ZONA_MUERTA_RUMBO_RECTA_PX
     giro = 0.0 if abs(rumbo) < zona_muerta else rumbo * gan_giro
     if mem.modo_curva and GIRO_MIN_CURVA > 0:
         # la camara ve la pista ANTES de que el robot llegue: al final de la curva ya ve recta
@@ -104,14 +116,14 @@ def calcular_mando(info):
         resto = max(0.0, 1.0 - mem.recta_frames / float(CURVA_FRAMES_SALIR))
         if abs(giro) < GIRO_MIN_CURVA * resto:
             giro = mem.curva_dir * GIRO_MIN_CURVA * resto
-    lat = limitar(lat, LATERAL_MAX)
+    lat = limitar(lat, lat_max)
     giro = limitar(giro, GIRO_MAX)
     av = max(VELOCIDAD_CURVA_MIN, VELOCIDAD_AUTO - K_CURVA * abs(rumbo))
     if mem.modo_curva:
         av = min(av, VELOCIDAD_MAX_CURVA)
-    mem.lat_f = (1 - SUAVIZADO) * mem.lat_f + SUAVIZADO * lat
-    mem.giro_f = (1 - SUAVIZADO) * mem.giro_f + SUAVIZADO * giro
-    mem.av_f = (1 - SUAVIZADO) * mem.av_f + SUAVIZADO * av
+    mem.lat_f = (1 - suav) * mem.lat_f + suav * lat
+    mem.giro_f = (1 - suav) * mem.giro_f + suav * giro
+    mem.av_f = (1 - suav) * mem.av_f + suav * av
     tope = max(0, mem.av_f - 5)
     suma = abs(mem.lat_f) + abs(mem.giro_f)
     if suma > tope and suma > 0:

@@ -48,6 +48,7 @@ def procesar(captura, calibrar_suelo=False):
             seg["rojo"], seg["azul"], seg["fuera"], seg["compuerta"] = rojo_sin, azul_sin, None, None
     vision_carril.actualizar_compuerta(car)
     info = {"carril": car["valido"], "lineas": car["lineas"], "error": car["error"], "rumbo": car["rumbo"],
+            "error_recta": car["error_recta"], "rumbo_recta": car["rumbo_recta"],
             "tags": {}, "obst_frac": 0.0, "obst_cm": None, "obst_eval": False}
     corredor = vision_carril.crear_corredor(car, ancho, alto)
 
@@ -60,13 +61,23 @@ def procesar(captura, calibrar_suelo=False):
     obst_frac, obst_cm, obst_eval, y_stop = vision_obstaculos.evaluar(frame, corredor, excluir, calibrar_suelo)
     info["obst_frac"], info["obst_cm"], info["obst_eval"] = obst_frac, obst_cm, obst_eval
 
-    # ---------- 2) DIBUJO sobre el video ----------
-    frame = vision_carril.dibujar_segmentacion(frame, seg)
-    frame = vision_carril.dibujar_carril(frame, car, ancho, alto)
-    frame = vision_tags.dibujar_tags(frame, tags)
-    frame = vision_tags.dibujar_estado_meta(frame)
-    frame = vision_obstaculos.dibujar_obstaculos(frame, info, y_stop)
-    if mem.estado.startswith("TERMINADO"):
-        cv2.rectangle(frame, (0, 0), (ancho - 1, alto - 1), C_VERDE, 8)
-        cv2.putText(frame, "LLEGUE A LA BASE", (ancho // 2 - 190, alto // 2), FUENTE, 1.2, C_VERDE, 3)
+    # El dibujo NO se hace aqui: se hace despues de decidir, en el hilo del video (ver dibujar y transmision.py).
+    # Asi Nika decide con lo que acaba de ver sin esperar a que se pinte nada.
+    info["_dib"] = {"seg": seg, "car": car, "tags": tags, "y_stop": y_stop, "ancho": ancho, "alto": alto}
     return frame, info
+
+
+def dibujar(frame, info):
+    """Pinta sobre el frame lo que Nika vio (lo que se muestra depende de VIDEO_INFO en config.py).
+    Se llama desde el hilo de la transmision, NUNCA desde el ciclo de decision."""
+    d = info["_dib"]
+    ancho, alto = d["ancho"], d["alto"]
+    frame = vision_carril.dibujar_segmentacion(frame, d["seg"])
+    frame = vision_carril.dibujar_carril(frame, d["car"], ancho, alto)
+    frame = vision_tags.dibujar_tags(frame, d["tags"])
+    frame = vision_tags.dibujar_estado_meta(frame)
+    frame = vision_obstaculos.dibujar_obstaculos(frame, info, d["y_stop"])
+    if mem.estado.startswith("TERMINADO"):
+        cv2.rectangle(frame, (0, 0), (ancho - 1, alto - 1), C_VERDE, 6)
+        cv2.putText(frame, "LLEGUE A LA BASE", (ancho // 2 - 190, alto // 2), FUENTE, 1.2, C_VERDE, 3)
+    return frame

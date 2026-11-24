@@ -21,20 +21,29 @@ import servidor_web
 import transmision
 import vision
 import vision_obstaculos
+from estaciones_ir import EnlaceEstaciones
 from memoria import mem
 
 
-def bucle_principal():
+def bucle_principal(ir):
     """Hilo del ciclo del robot (corre aunque no tengas el navegador abierto)."""
     t_fps, n_fps, acum = time.time(), 0, [0.0, 0.0, 0.0]
     while True:
         t0 = time.perf_counter()
         # 1) Ver
-        frame = camara.capturar()
-        t1 = time.perf_counter()
-        calibrar = mem.pedir_calibracion
-        mem.pedir_calibracion = False
-        frame, info = vision.procesar(frame, calibrar)
+        try:
+            frame = camara.capturar()
+            t1 = time.perf_counter()
+            calibrar = mem.pedir_calibracion
+            mem.pedir_calibracion = False
+            frame, info = vision.procesar(frame, calibrar)
+        except Exception as e:
+            # Un fallo de captura/procesamiento no debe dejar el ultimo mando activo.
+            print("Error de camara/vision:", e)
+            comunicacion.parar_esp32()
+            mem.estado = "DETENIDO: error de camara/vision"
+            mem.ultima_accion = "revisar camara/vision y reiniciar programa"
+            return
         t2 = time.perf_counter()
 
         # 2) Interpretar lo visto
@@ -45,7 +54,7 @@ def bucle_principal():
 
         # 3) Decidir y mover
         try:
-            decisiones.decidir(info, confirmados)
+            decisiones.decidir(info, confirmados, ir)
         except Exception as e:
             print("Error interno en decidir:", e)
             comunicacion.parar_esp32()
@@ -74,11 +83,18 @@ def main():
     camara.iniciar()            # enciende la camara
 
     threading.Thread(target=comunicacion.bucle_telemetria, daemon=True).start()
-    threading.Thread(target=bucle_principal, daemon=True).start()
     try:
-        servidor_web.iniciar_servidor()
-    finally:
-        comunicacion.parar_esp32()   # al cerrar con Ctrl + C, frena los 4 motores
+        with EnlaceEstaciones() as ir:
+            threading.Thread(target=bucle_principal, args=(ir,), daemon=True).start()
+            try:
+                servidor_web.iniciar_servidor()
+            finally:
+                mem.freno_manual = True
+                comunicacion.parar_esp32()
+    except (ImportError, OSError, RuntimeError) as error:
+        mem.estado = "DETENIDO: no se pudo iniciar Nika"
+        comunicacion.parar_esp32()
+        raise SystemExit(f"No se pudo iniciar Nika: {error}") from error
 
 
 if __name__ == "__main__":

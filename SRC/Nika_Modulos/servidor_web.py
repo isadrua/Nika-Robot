@@ -7,6 +7,7 @@ Servidor Flask. Entrega la pagina (pagina.html), el video en vivo y responde a l
   /manual      control manual         /mover       orden manual (av, lat, giro)
   /parar       freno                  /calibrar_suelo   aprende el color del suelo
   /reset_encoders   encoders en 0
+  /probar_giro      prueba el giro de 90 grados (calibrar GIRO_90_CM)
 """
 import os
 import time
@@ -18,6 +19,7 @@ from memoria import mem
 import camara
 import comunicacion
 import transmision
+import decisiones
 from vision_tags import tag_a_cm
 from sensores import esta_cargado
 
@@ -109,6 +111,16 @@ def parar():
     comunicacion.parar_esp32()
     mem.estado = "DETENIDO: boton PARAR"
     return "Robot detenido"
+
+
+@app.route("/probar_giro")
+def probar_giro():
+    """Prueba el giro de 90 grados a la izquierda (para calibrar GIRO_90_CM). Pon a Nika en un lugar libre."""
+    if mem.modo_manual:
+        return "Primero sal del modo manual (boton Reiniciar)"
+    mem.freno_manual = False
+    decisiones.iniciar_giro_prueba()
+    return "Girando 90 grados a la izquierda (prueba). Al terminar mide cuantos grados giro de verdad"
 
 
 @app.route("/calibrar_suelo")
