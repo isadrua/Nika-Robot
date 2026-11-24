@@ -151,7 +151,7 @@
 
     <div class="card info">
       <span>Meta</span><span id="iMeta">-</span>
-      <span>Base a</span><span id="iDist">-</span>
+      <span>Tag de la meta</span><span id="iDist">-</span>
       <span>Accion</span><span id="iAccion">-</span>
       <span>Tiempo</span><span id="iTiempo">-</span>
       <span>Lineas</span><span id="iLineas">-</span>
@@ -180,7 +180,19 @@
     el.textContent = t; el.style.display = t ? 'block' : 'none';
     clearTimeout(msg.t); msg.t = setTimeout(() => { el.style.display = 'none'; }, 4000);
   }
-  function pedir(ruta) { return fetch(ruta).then(r => r.text()).catch(() => 'Error de conexion'); }
+  async function pedir(ruta) {
+    let clave = sessionStorage.getItem('nikaControl');
+    if (!clave) {
+      clave = prompt('Clave de control que aparece en la terminal de Nika');
+      if (!clave) return 'Control cancelado';
+      sessionStorage.setItem('nikaControl', clave);
+    }
+    try {
+      const r = await fetch(ruta, {method: 'POST', headers: {'X-Nika-Control': clave}});
+      if (r.status === 403) sessionStorage.removeItem('nikaControl');
+      return await r.text();
+    } catch { return 'Error de conexion'; }
+  }
   function modo(m) { soltarTodo(false); pedir(m === 'manual' ? '/manual' : '/reiniciar').then(msg); }
   function parar() { soltarTodo(false); ultimo = "0,0,0"; pedir('/parar').then(msg); }
 
@@ -188,7 +200,7 @@
   function clase(e) {
     if (e.startsWith('NAVEGANDO')) return 'verde';
     if (e.startsWith('OBSTACULO') || e.startsWith('DETENIDO')) return 'rojo';
-    if (e.startsWith('BUSCANDO') || e.startsWith('EN_ESTACION')) return 'naranja';
+    if (e.startsWith('BUSCANDO') || ['ESTACION_IR','APROXIMANDO','MANIOBRA','PAUSA_I2C'].some(x => e.startsWith(x))) return 'naranja';
     if (e.startsWith('TERMINADO')) return 'azul';
     if (e.startsWith('MANUAL')) return 'violeta';
     return 'gris';
@@ -214,8 +226,7 @@
       else if (d.cargado) { c.textContent = 'CARGADO'; c.className = 'chip verde'; }
       else { c.textContent = 'SIN CARGA'; c.className = 'chip naranja'; }
       $('iMeta').textContent = d.meta || 'ninguna (sigo el carril)';
-      $('iDist').textContent = (d.dist_meta_cm === null || d.dist_meta_cm === undefined)
-        ? '-' : '~' + Math.round(d.dist_meta_cm) + ' cm (' + d.tam_meta + ' px)';
+      $('iDist').textContent = d.tam_meta == null ? '-' : d.tam_meta + ' px';
       const ll = $('llegada');
       if (d.llego) { ll.textContent = 'LLEGUE A LA BASE: ' + d.meta + ' (detenido)'; ll.style.display = 'block'; }
       else { ll.style.display = 'none'; }

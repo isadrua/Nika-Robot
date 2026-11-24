@@ -63,12 +63,6 @@ STREAM_ANCHO = 400         # ancho (px) del video que se ENVIA al navegador (el 
 STREAM_CALIDAD_JPG = 40    # calidad JPG del streaming (1-100). Menos = mas liviano y menos delay
 STREAM_FPS_MAX = 15        # maximo de cuadros por segundo que se dibujan y envian al navegador
 
-# --- Llegada a la estacion: avanzar unos cm MAS con los encoders (nuevo) ---
-DISTANCIA_EXTRA_CM = 30    # despues de reconocer la estacion avanza esta distancia (cm, medida con los encoders) y ahi si para. 0 = para de inmediato
-VELOCIDAD_EXTRA = 35       # velocidad (%) de ese ultimo tramo
-EXTRA_ANTICIPO_CM = 2.0    # manda frenar este poco ANTES de los 30 cm porque el robot aun se desliza al frenar (ajustalo si queda corto o largo)
-EXTRA_TIMEOUT_S = 8.0      # seguridad: si en este tiempo no completa la distancia (encoders sin leer, ruedas trabadas), frena igual
-
 # --- RECTA vs CURVA (nuevo) ---
 # En CURVA el robot se mide y se mueve exactamente como antes (mira lejos, suavizado de antes). En RECTA usa estos valores:
 # se guia mas por las franjas cercanas y corrige mas rapido. "Recta" = rumbo menor que CURVA_ENTRAR_PX y sin modo curva.
@@ -120,11 +114,9 @@ ABRIR_CURVA_IZQ_PX = 38    # curvas a la IZQUIERDA (afuera = hacia la roja; cuid
 
 # --- Estaciones por INFRARROJO (IR): alinearse con la base y mandar los pulsos (nuevo) ---
 # Los pines (RX = BCM 23, TX = BCM 24), los pulsos por estacion y los tiempos del protocolo estan en estaciones_ir.py.
-# Secuencia: llega a la estacion de su orden (camara) -> avanza DISTANCIA_EXTRA_CM -> se detiene -> espera ver el FARO de la
-# base (luz IR continua) -> manda los pulsos de su destino -> la base contesta 7 (SI), 8 (NO) o, al terminar, 9 (FIN).
-IR_ACTIVO = True            # False = sin IR (como antes: se detiene en la meta con la camara y termina, sin pulsos)
-IR_FARO_PX_FRAC = 0.65      # con el faro IR encendido, basta que el tag de la estacion mida esta fraccion de TAG_PX_A_PARAR para detenerse
-IR_OMITIR_OLVIDAR_S = 3.0   # una estacion que dijo NO se ignora hasta que se deja de ver este tiempo (en la siguiente vuelta se vuelve a preguntar)
+# La meta arma la busqueda del faro. El FIN y el final de carrera autorizan la salida.
+IR_ACTIVO = True
+ESPERA_DESCARGADO_S = 2.0
 
 # --- Filtro de AGENTES EXTERNOS (medias rojas, zapatos azules... fuera de la pista) ---
 # No borra pixeles: en cada franja separa lo rojo y lo azul en GRUPOS y elige cuales son las lineas
@@ -206,19 +198,15 @@ OBST_LIBRE_FRAMES = 8      # frames seguidos sin obstaculo para darlo por retira
 ESPERA_LIBRE_S = 1.0       # segundos extra con el camino libre antes de reanudar
 
 # --- Marcadores (tags) ---
-FAMILIAS_ACTIVAS = ["AprilTag 36h11", "ArUco 6x6"]   # deja solo la tuya si lo sabes
+FAMILIAS_ACTIVAS = ["AprilTag 36h11"]
 FRAMES_CONFIRMAR_TAG = 4   # frames seguidos para creerle a un tag (identificacion e indicacion)
-ORDEN_VENTANA = 8          # los tags de ORDEN (7 a 11 y 13) se miran en los ultimos N frames, porque con el robot en movimiento se ven muy poco tiempo
+ORDEN_VENTANA = 8          # los tags de ORDEN (8 a 13) se miran en los ultimos N frames, porque con el robot en movimiento se ven muy poco tiempo
 ORDEN_MIN_VISTAS = 2       # basta ver el tag de orden en este numero de esos frames (no tienen que ser seguidos) para aceptar la orden. Mas = mas seguro pero mas exigente
 TAG_MIN_PX = 25            # ignora tags mas pequenos que esto (falsos)
-PARAR_A_CM = 5             # distancia a la que debe quedar de la base (cm)
-TAG_PX_A_PARAR = 70        # tamano (px) del tag de la META cuando Nika esta a PARAR_A_CM  <-- CALIBRAR
-VELOCIDAD_APROXIMACION = 40  # velocidad maxima mientras ve el tag de la meta (para frenar con precision)
+VELOCIDAD_APROXIMACION = 30  # velocidad maxima mientras ve el tag de la meta (para frenar con precision)
 ACEPTAR_NUEVAS_ORDENES = False  # False = con una orden activa, ignora las demas ordenes hasta llegar
-FRAMES_TAG_PERDIDO = 5     # si el tag de la meta desaparece estando muy cerca, cuenta como llegada tras estos frames
 META_VENTANA = 10          # para reconocer la meta se miran los ultimos N frames (el tag parpadea con el robot en movimiento)
 META_MIN_VISTAS = 2        # basta verla en este numero de esos frames (no tienen que ser seguidos) para reconocerla
-META_PERDIDA_RATIO = 0.5   # si la meta desaparece habiendola visto al menos a esta fraccion de TAG_PX_A_PARAR, cuenta como llegada
 
 # --- Comunicacion ---
 TELEMETRIA_S = 0.08        # cada cuanto se leen los encoders
@@ -230,7 +218,6 @@ FALLOS_COMUNICACION = 5    # lecturas fallidas seguidas para dar por perdida a l
 TAG_INDICACION = 6          # tag que obliga a girar a la izquierda cuando la orden es descarga 3 o 4 (solo indicacion; ya NO es una orden)
 TAG13_VENTANA = 10         # para reconocer el 13 se miran los ultimos N frames (el tag parpadea con el robot en movimiento)
 TAG13_MIN_VISTAS = 1       # (solo para el texto del video) ya basta verlo UNA vez
-TAG13_MEMORIA_S = 2.0      # una vez visto el tag, cuenta como 'visto' durante estos segundos, aunque en ese momento Nika estuviera esquivando, buscando, etc.
 TAG13_IZQUIERDA_ESTACIONES = (4, 5)  # estaciones (descarga 3 y 4) para las que el 13 manda girar a la izquierda
 TAG13_PERDIDA_RATIO = 0.5  # si el tag 13 desaparece (sale de la imagen) habiendo llegado a esta fraccion de TAG13_PX_GIRAR, gira igual
 
@@ -266,6 +253,7 @@ TAGS = {
     3: ("Estacion de descarga 2", "IDENTIFICACION"),
     4: ("Estacion de descarga 3", "IDENTIFICACION"),
     5: ("Estacion de descarga 4", "IDENTIFICACION"),
+    12: ("Ir a estacion de carga 2", "ORDEN"),
     13: ("Ir a estacion de carga 1", "ORDEN"),
     7: ("Giro obligatorio a la izquierda", "INDICACION"),
     8: ("Ir a estacion de descarga 1", "ORDEN"),
@@ -276,7 +264,7 @@ TAGS = {
 }
 # Cada orden apunta al tag de la estacion donde hay que llegar
 # Estaciones: 0-1 = carga 1-2 | 2-3 = descarga 1-2 | 4-5 = descarga 3-4
-ORDEN_A_ESTACION = {13: 0, 8: 2, 9: 3, 10: 4, 11: 5}
+ORDEN_A_ESTACION = {13: 0, 12: 1, 8: 2, 9: 3, 10: 4, 11: 5}
 
 # Colores (formato BGR)
 C_ROJO = (0, 0, 255)

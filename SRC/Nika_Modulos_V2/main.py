@@ -44,6 +44,7 @@ def bucle_principal(ir):
             comunicacion.parar_esp32()
             mem.estado = "DETENIDO: error de camara/vision"
             mem.ultima_accion = "revisar camara/vision y reiniciar programa"
+            servidor_web.publicar_estado()
             return
         t2 = time.perf_counter()
 
@@ -55,11 +56,14 @@ def bucle_principal(ir):
 
         # 3) Decidir y mover
         try:
+            servidor_web.procesar_controles()
             decisiones.decidir(info, confirmados, ir)
         except Exception as e:
             print("Error interno en decidir:", e)
             comunicacion.parar_esp32()
             mem.estado = "DETENIDO: error interno"
+
+        servidor_web.publicar_estado()
 
         # 4) Entregar el frame al hilo del video (pinta y comprime alla, sin hacer esperar a Nika)
         transmision.publicar(frame, info)
@@ -81,11 +85,13 @@ def bucle_principal(ir):
 
 
 def main():
+    print("NIKA V9.1 - aproximacion por faro IR", flush=True)
     comunicacion.iniciar()      # abre el I2C con la ESP32
     sensores.iniciar()          # final de carrera
     camara.iniciar()            # enciende la camara
     transmision.iniciar()       # hilo que pinta y comprime el video (aparte del ciclo del robot)
 
+    servidor_web.publicar_estado()
     threading.Thread(target=comunicacion.bucle_telemetria, daemon=True).start()
     try:
         # El enlace IR es dueno de los GPIO 23 (RX) y 24 (TX). Con IR_ACTIVO = False se usa uno "nulo" que no toca nada.

@@ -43,7 +43,6 @@ class Memoria:
         # Estado general y orden recibida
         self.estado = "ESPERANDO"
         self.meta = None                # id del tag de la estacion a la que debe llegar
-        self.lado_estaciones = None     # "izquierda" cuando el tag 13 mando girar a la izquierda
         self.visto13_t = 0.0            # ultima vez (hora) que la camara vio el tag de indicacion
         self.hist13 = []                # tamano del tag 13 en los ultimos frames (None = no se vio)
         self.tag_giro_activo = None     # tag (6 o 7) cuya maniobra (avanzar + girar 90) esta en marcha; -1 = prueba de giro
@@ -65,19 +64,12 @@ class Memoria:
         self.t_ref = 0.0
         self.t_libre = None
         self.ultima_accion = "-"
-        # Llegada a la meta
-        self.extra_inicio_cm = None     # lectura de los 4 encoders (cm) al reconocer la estacion: de ahi se miden los cm extra
-        self.t_extra = 0.0              # hora en que empezo el tramo extra
-        # Protocolo IR de estacion
-        self.estacion_cercana = None    # id del tag de la estacion que tiene delante (None = ninguna)
-        self.estacion_vista_en = 0.0    # ultima vez (hora) que se vio esa estacion de cerca
-        self.estacion_parada_en = 0.0   # hora en que se detuvo frente a la estacion
-        self.estacion_omitida = None    # estacion que ya dijo NO / ya termino: no se vuelve a parar en ella
-        self.omitida_visto_en = 0.0     # ultima vez (hora) que se vio la estacion omitida
+        self.faro_desde = 0.0
+        self.pausa_i2c = None
+        self.descargado_desde = None
+        self.freno_estacion_ok = False
         self.intercambio_ir = None      # intercambio de pulsos en curso (lo maneja estaciones_ir.py)
         self.orden_consumida = None     # tag de orden ya cumplido: no se vuelve a aceptar mientras siga a la vista
-        self.ultimo_tam_meta = 0.0      # ultimo tamano (px) con el que se vio el tag de la meta
-        self.frames_sin_meta = 0        # frames seguidos sin ver el tag de la meta
         self.hist_meta = []             # tamano del tag de la meta en los ultimos frames (None = no se vio)
         # Movimiento suavizado
         self.ultimo_cmd = (0, 0, 0)
