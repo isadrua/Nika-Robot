@@ -61,7 +61,7 @@ def bucle_principal(ir):
             mem.estado = "DETENIDO: error interno"
 
         # 4) Transmitir el video
-        transmision.publicar(frame)
+        transmision.publicar(frame, info)
         t3 = time.perf_counter()
 
         # Diagnostico: cada 5 s imprime FPS y cuanto tarda cada etapa (si FPS < ~10, la causa de
