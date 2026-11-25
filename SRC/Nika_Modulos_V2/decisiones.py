@@ -9,7 +9,7 @@ lo que ve la camara y decide que hacer:
                    (al leer el tag de su estacion baja la velocidad y escucha el faro IR)
     BUSCANDO    -> perdio el carril: gira en el lugar para encontrarlo
     OBSTACULO   -> hay algo en el camino: frenada, espera a que se retire
-    MANIOBRA    -> tag 6 o 7: avanza unos cm (encoders), frena y gira 90 grados a la izquierda en el sitio
+    MANIOBRA    -> tag 6 o 7: avanza por tiempo, frena y gira 90 grados a la izquierda en el sitio
     ESTACION_IR -> vio el faro y freno: manda los pulsos de su estacion y espera los 9 pulsos de la base
                    (la base los manda al terminar la carga/descarga; no contesta nada mas)
     ESTACION_SALIDA -> ya recibio los 9 pulsos: espera la condicion del final de carrera para arrancar
@@ -29,8 +29,8 @@ from config import (TAGS, ORDEN_A_ESTACION, ACEPTAR_NUEVAS_ORDENES, FRAMES_CONFI
                     TAG_INDICACION, TAG13_IZQUIERDA_ESTACIONES,
                     TAG13_PERDIDA_RATIO, TAG13_VENTANA,
                     TAG_GIRO_PX, TAG_GIRO_MEMORIA_S, VELOCIDAD_APROX_TAG, ORDEN_VENTANA, ORDEN_MIN_VISTAS,
-                    TAG_AVANCE_CM, TAG_AVANCE_VEL, TAG_AVANCE_SEGUIR_CARRIL, TAG_AVANCE_ANTICIPO_CM, TAG_PAUSA_S,
-                    GIRO_90_CM, GIRO_VEL, GIRO_ANTICIPO_CM, TAG_AVANCE_TIMEOUT_S, TAG_GIRO_TIMEOUT_S,
+                    TAG_AVANCE_S, TAG_AVANCE_VEL, TAG_AVANCE_SEGUIR_CARRIL, TAG_PAUSA_S,
+                    GIRO_90_CM, GIRO_VEL, GIRO_ANTICIPO_CM, TAG_GIRO_TIMEOUT_S,
                     IR_ACTIVO, IR_OMITIR_OLVIDAR_S, APROX_MEMORIA_S,
                     ESTACIONES_CARGA, CARGA_ESPERA_DESCARGADO_S,
                     TAG_AVANCE_TRAS_PERDERLO, TAG_PERDIDO_S)
@@ -92,17 +92,6 @@ def leer_ordenes(confirmados):
 # =====================================================================
 #  Tags 6 y 7: avanzar unos cm (encoders) y girar 90 grados a la izquierda en el sitio
 # =====================================================================
-def _avance_cm(inicio):
-    """Cuantos cm avanzo Nika desde la lectura 'inicio' de los encoders (mediana de las ruedas que leen).
-    None si no hay lecturas validas."""
-    if inicio is None or not mem.tele["ok"]:
-        return None
-    avances = [a - i for a, i in zip(mem.tele["cm"], inicio) if a is not None and i is not None]
-    if len(avances) < 2:
-        return None
-    return float(median(avances))
-
-
 def _giro_cm(inicio):
     """Cuanto ha girado Nika desde 'inicio': recorrido medio de las ruedas en cm, sin signo (en un giro
     en el sitio las ruedas van unas hacia adelante y otras hacia atras, todas la misma distancia)."""
@@ -118,15 +107,13 @@ def _cambiar_fase(fase, estado, ahora):
     mem.fase_tag = fase
     mem.estado = estado
     mem.t_fase = ahora
-    mem.tag_ini_cm = list(mem.tele["cm"])
+    mem.tag_ini_cm = list(mem.tele["cm"]) if fase == "GIRO" else None
 
 
-def iniciar_maniobra(tag, ahora, origen_cm=None):
-    """Empieza la maniobra del tag: primero AVANCE (si hay cm configurados) y luego PAUSA + GIRO.
-    origen_cm = lectura de los encoders desde la que se cuentan los cm del avance (None = desde ahora)."""
+def iniciar_maniobra(tag, ahora):
+    """Avanza durante el tiempo del tag y luego frena y gira sobre su eje."""
     mem.armado_tam.clear()
     mem.armado_t.clear()
-    mem.armado_cm.clear()
     mem.tag_giro_activo = tag
     mem.ultimo_giro_tag[tag] = ahora
     mem.t13 = "girando"
@@ -134,12 +121,11 @@ def iniciar_maniobra(tag, ahora, origen_cm=None):
     mem.ultima_curva = -1
     mem.lat_f = mem.giro_f = 0.0
     mem.modo_curva = False
-    cm = TAG_AVANCE_CM.get(tag, 0)
-    print("Tag %d: avanzo %d cm y giro 90 grados a la izquierda" % (tag, cm))
-    if cm > 0:
-        _cambiar_fase("AVANCE", "MANIOBRA: avanzo %d cm (tag %d)" % (cm, tag), ahora)
-        if origen_cm is not None:
-            mem.tag_ini_cm = list(origen_cm)        # los cm cuentan desde la ultima vez que vio el tag
+    duracion = TAG_AVANCE_S[tag]
+    if duracion > 0:
+        _cambiar_fase("AVANCE", "MANIOBRA: avanzo %g s (tag %d)" % (duracion, tag), ahora)
+        mem.avance_restante_s = duracion
+        mem.t_fase = time.monotonic()
     else:
         movimiento.frenar()
         _cambiar_fase("PAUSA", "MANIOBRA: freno antes de girar (tag %d)" % tag, ahora)
@@ -150,7 +136,6 @@ def iniciar_giro_prueba():
     ahora = time.time()
     mem.armado_tam.clear()
     mem.armado_t.clear()
-    mem.armado_cm.clear()
     mem.tag_giro_activo = -1
     mem.t_ult_envio = 0.0
     mem.lat_f = mem.giro_f = 0.0
@@ -176,7 +161,6 @@ def _terminar_maniobra(girado_cm, ahora):
     mem.tag_ini_cm = None
     mem.armado_tam.clear()
     mem.armado_t.clear()
-    mem.armado_cm.clear()
     if tag == -1:                                   # solo era la prueba de giro
         print("Prueba de giro: las ruedas recorrieron %.1f cm en promedio (GIRO_90_CM = %.1f)" % (girado_cm, GIRO_90_CM))
         mem.ultima_accion = "prueba de giro: ruedas %.1f cm. Mide cuantos grados giro de verdad" % girado_cm
@@ -197,26 +181,21 @@ def _terminar_maniobra(girado_cm, ahora):
 
 
 def ejecutar_maniobra(info, ahora):
-    """Estado MANIOBRA. Fases: AVANCE (N cm con encoders) -> PAUSA (frena un instante) -> GIRO (90 grados en el sitio)."""
+    """Estado MANIOBRA. Fases: AVANCE (por tiempo) -> PAUSA (frena un instante) -> GIRO (90 grados en el sitio)."""
     tag = mem.tag_giro_activo
     if mem.fase_tag == "AVANCE":
-        objetivo = TAG_AVANCE_CM.get(tag, 0)
-        dist = _avance_cm(mem.tag_ini_cm)
-        if dist is None and ahora - mem.t_fase > 1.0:
-            _abortar_maniobra("sin lectura de encoders en el avance del tag %s" % tag)
-        elif dist is not None and dist >= objetivo - TAG_AVANCE_ANTICIPO_CM:
+        restante = mem.avance_restante_s - (time.monotonic() - mem.t_fase)
+        if restante <= 0:
             movimiento.frenar()
             _cambiar_fase("PAUSA", "MANIOBRA: freno antes de girar (tag %d)" % tag, ahora)
-        elif ahora - mem.t_fase >= TAG_AVANCE_TIMEOUT_S:
-            _abortar_maniobra("no complete el avance del tag %s (llevaba %s cm)" % (tag, "?" if dist is None else "%.0f" % dist))
         else:
             av, lat, giro = TAG_AVANCE_VEL, 0, 0
-            if TAG_AVANCE_SEGUIR_CARRIL and info["carril"]:
+            if tag in TAG_AVANCE_SEGUIR_CARRIL and info["carril"]:
                 av2, lat2, giro2 = movimiento.calcular_mando(info)      # corrige con el carril, pero a la velocidad del avance
                 k = min(1.0, TAG_AVANCE_VEL / float(max(av2, 1)))
                 av, lat, giro = int(av2 * k), int(lat2 * k), int(giro2 * k)
             movimiento.enviar_continuo(av, lat, giro, ahora)
-            mem.ultima_accion = "avanzo %s de %d cm" % ("?" if dist is None else "%.0f" % dist, objetivo)
+            mem.ultima_accion = "avance tag %d: faltan %.1f s" % (tag, restante)
     elif mem.fase_tag == "PAUSA":
         movimiento.mantener_frenado()
         if ahora - mem.t_fase >= TAG_PAUSA_S:
@@ -243,7 +222,7 @@ def ejecutar_maniobra(info, ahora):
 def revisar_tags_giro(info, ahora):
     """Tags 7 y 6 (giro obligatorio a la izquierda). El tag se 'arma' al verlo. El 6 empieza la maniobra cuando mide
     TAG_GIRO_PX px (o desaparece habiendo estado cerca). El 7 (TAG_AVANCE_TRAS_PERDERLO) espera a DEJAR DE VERLO el tag
-    y entonces cuenta los cm del avance. El 6 solo cuenta si la orden es descarga 3 o 4.
+    y entonces empieza a cronometrar el avance. El 6 solo cuenta si la orden es descarga 3 o 4.
     Devuelve True si en este frame empezo una maniobra (y ya mando el movimiento)."""
     vistos = info["tags"]
     for tag in list(mem.ultimo_giro_tag):
@@ -255,7 +234,6 @@ def revisar_tags_giro(info, ahora):
     for tag in list(mem.armado_t):
         if tag not in vistos and ahora - mem.armado_t[tag] > TAG_GIRO_MEMORIA_S:
             mem.armado_t.pop(tag, None)
-            mem.armado_cm.pop(tag, None)
             mem.armado_tam.pop(tag, None)
     if not mem.armado_tam and mem.t13 == "armado":
         mem.t13 = None
@@ -268,7 +246,6 @@ def revisar_tags_giro(info, ahora):
         if tam is not None:                           # lo veo ahora: anoto el mayor tamano
             mem.armado_tam[tag] = max(mem.armado_tam.get(tag, 0.0), tam)
             mem.armado_t[tag] = ahora
-            mem.armado_cm[tag] = list(mem.tele["cm"])     # donde estaba el robot la ultima vez que lo vio
             if mem.t13 is None:
                 mem.t13 = "armado"
         if tag not in mem.armado_tam:
@@ -279,7 +256,7 @@ def revisar_tags_giro(info, ahora):
             llego = (tam is None and mem.armado_tam[tag] >= TAG13_PERDIDA_RATIO * px
                      and ahora - mem.armado_t[tag] >= TAG_PERDIDO_S)
             if llego:
-                iniciar_maniobra(tag, ahora, mem.armado_cm.get(tag))
+                iniciar_maniobra(tag, ahora)
                 return ejecutar_maniobra(info, ahora)
             continue
         if tam is not None:
@@ -510,6 +487,7 @@ def decidir(info, confirmados, ir):
     # ---- Tags 6 y 7: avanza unos cm, frena y gira 90 grados a la izquierda en el sitio ----
     if mem.estado.startswith("MANIOBRA"):
         if mem.fase_tag == "AVANCE" and hay_obstaculo_ahora(ahora):
+            mem.avance_restante_s -= time.monotonic() - mem.t_fase
             return                                   # un obstaculo en el avance: espera (al girar en el sitio no se vigila)
         ejecutar_maniobra(info, ahora)
         return
@@ -527,10 +505,11 @@ def decidir(info, confirmados, ir):
             mem.lat_f = 0.0
             mem.giro_f = 0.0
             mem.t_busqueda = ahora
-            if mem.estado.startswith("MANIOBRA"):
-                mem.t_fase = ahora          # el obstaculo interrumpio el avance: el tiempo limite vuelve a contar
             mem.ultima_accion = "obstaculo retirado: sigo"
             print("Obstaculo retirado: reanudo")
+            if mem.estado.startswith("MANIOBRA") and mem.fase_tag == "AVANCE":
+                mem.t_fase = time.monotonic()
+                ejecutar_maniobra(info, ahora)
         return
 
     # ---- Buscando el carril: gira en el lugar ----

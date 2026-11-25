@@ -62,7 +62,7 @@ class Memoria:
         self.aviso13 = False
         self.hist_orden = {}            # id de tag de ORDEN -> lista de True/False: se vio o no en los ultimos ORDEN_VENTANA frames
         self.armado_tam = {}            # tags de giro (6, 7) ya vistos pero que aun no empiezan la curva: id -> mayor tamano visto (px)
-        self.armado_cm = {}             # id -> lectura de los encoders (cm) la ultima vez que se vio el tag
+        self.avance_restante_s = 0.0    # segundos pendientes al frenar por un obstaculo
         self.armado_t = {}              # id -> ultima vez (hora) que se vio
         self.frames_ok = 0
         self.perdido_frames = 0
@@ -90,6 +90,9 @@ class Memoria:
         # Curvas
         self.modo_curva = False         # True mientras toma una curva (ignora la linea azul)
         self.curva_dir = 1              # +1 = curva a la derecha, -1 = a la izquierda
+        self.inicio_curva_s = None      # reloj monotonico al detectar la entrada de una curva
+        self.salida_curva_s = None      # inicio de recta visible tras un giro activo
+        self.sentido_entrada_curva = 0
         self.curva_frames = 0
         self.recta_frames = 0
         self.t_perdido_curva = None     # desde cuando no ve lineas estando en una curva

@@ -112,6 +112,10 @@ EXPOSICION_MAX_US = 8000
 # sino con las RUMBO_GIRO_FRANJAS franjas mas cercanas. Menos franjas = mira mas cerca = empieza a girar mas tarde.
 # La velocidad y el modo curva siguen usando todo lo que ve (asi frena a tiempo).
 GIRO_CON_RUMBO_CERCANO = True   # False = como antes (giro con todas las franjas)
+GIRO_MEZCLA_LEJOS = 0.35        # 0 a 1: cuanta ANTICIPACION se mezcla con el rumbo cercano. 0 = solo lo cercano (reacciona tarde y se pasa al salir),
+                                # 1 = como antes (toda la pista: gira muy pronto). Si aun gira pronto: 0.2. Si se va hacia afuera: 0.5
+GIRO_MIN_SOLO_AL_SALIR = True   # True = el giro minimo (GIRO_MIN_CURVA) solo se aplica al SALIR de la curva, no al entrar (antes forzaba el giro apenas detectaba la curva)
+LOG_CURVAS = True               # guarda registro_curvas.csv con lo que ve y manda en cada ciclo (se baja en http://IP:8000/registro). Ponlo en False cuando termines de afinar
 RUMBO_GIRO_FRANJAS = 5          # de 10. Si aun gira muy pronto: 4. Si gira tarde y se sale por fuera: 6 o 7
 ABRIR_CURVA_SALIDA_SUAVE = True # True = el empuje hacia AFUERA de la curva se va quitando mientras sale (los frames de recta), para que no se abra de mas
 
@@ -164,7 +168,11 @@ CURVA_SALIR_PX = 15        # si la curva baja de esto, ya es recta
 CURVA_FRAMES_ENTRAR = 3    # frames seguidos para entrar en modo curva
 CURVA_FRAMES_SALIR = 8     # frames seguidos de recta para salir del modo curva
 ABRIR_CURVA_PX = 35        # (ya no se usa directo: ver ABRIR_CURVA_DER_PX y ABRIR_CURVA_IZQ_PX) | cuanto se abre la curva hacia afuera (px). 0 = no se abre. Era 45 (se acercaba demasiado a la roja). En una curva a la IZQUIERDA 'afuera' es hacia la ROJA; en una a la derecha, hacia la azul
-CURVA_SESGO_ROJA_PX = 0    # empuje EXTRA hacia la linea roja en cualquier curva (px). Util si quieres ir pegado a la roja tambien en curvas a la derecha. Negativo = se aleja de la roja
+CURVA_SALIDA_S = 0.55          # duracion de la salida desde que se endereza el tramo cercano
+CURVA_GIRO_SALIDA = 23         # mando minimo inicial de giro al salir (%)
+CURVA_ESPERA_GIRO_S = 1.0       # desde la primera deteccion de curva durante la navegacion
+CURVA_RAMPA_GIRO_S = 0.5        # tiempo para alcanzar el giro solicitado tras la espera
+CURVA_SESGO_ROJA_PX = -12    # empuje EXTRA hacia la linea roja en cualquier curva (px). Util si quieres ir pegado a la roja tambien en curvas a la derecha. Negativo = se aleja de la roja
 GIRO_MIN_CURVA = 14        # giro minimo (%) que mantiene dentro de una curva aunque la camara ya vea recta adelante (evita irse de largo al SALIR). 0 = apagado
 VELOCIDAD_MAX_CURVA = 55   # velocidad maxima (%) mientras esta en modo curva (no acelera antes de terminar de salir)
 CURVA_PERDIDA_S = 1.2      # si pierde las lineas en una curva, sigue girando este tiempo antes de buscar
@@ -217,7 +225,7 @@ FRAMES_CONFIRMAR_TAG = 4   # frames seguidos para creerle a un tag (identificaci
 ORDEN_VENTANA = 8          # los tags de ORDEN (8 a 13) se miran en los ultimos N frames, porque con el robot en movimiento se ven muy poco tiempo
 ORDEN_MIN_VISTAS = 2       # basta ver el tag de orden en este numero de esos frames (no tienen que ser seguidos) para aceptar la orden. Mas = mas seguro pero mas exigente
 TAG_MIN_PX = 25            # ignora tags mas pequenos que esto (falsos)
-VELOCIDAD_APROXIMACION = 25  # velocidad maxima mientras busca el faro IR de su estacion (tras leer el tag de la meta). Antes 40: si aun pasa de largo, baja mas (si se queda sin fuerza para avanzar, sube un poco)
+VELOCIDAD_APROXIMACION = 14  # velocidad maxima (%) mientras busca el faro IR de su estacion (tras leer el tag de la meta). Antes 40, luego 25. Si aun va rapido, baja a 10-12; si el robot se queda sin fuerza y no avanza, sube de a 2
 ACEPTAR_NUEVAS_ORDENES = False  # False = con una orden activa, ignora las demas ordenes hasta llegar
 META_VENTANA = 10          # para reconocer la meta se miran los ultimos N frames (el tag parpadea con el robot en movimiento)
 META_MIN_VISTAS = 2        # basta verla en este numero de esos frames (no tienen que ser seguidos) para reconocerla
@@ -236,23 +244,21 @@ TAG13_MIN_VISTAS = 1       # (solo para el texto del video) ya basta verlo UNA v
 TAG13_IZQUIERDA_ESTACIONES = (4, 5)  # estaciones (descarga 3 y 4) para las que el 13 manda girar a la izquierda
 TAG13_PERDIDA_RATIO = 0.5  # si el tag 13 desaparece (sale de la imagen) habiendo llegado a esta fraccion de TAG13_PX_GIRAR, gira igual
 
-# --- Tags 6 y 7: AVANZAR unos cm y GIRAR 90 grados a la izquierda EN EL SITIO ---
-# Secuencia: ve el tag -> cuando el tag mide TAG_GIRO_PX px EMPIEZA a contar -> avanza TAG_AVANCE_CM[tag] cm (encoders)
-#            -> frena un instante -> gira 90 grados a la izquierda sobre su eje -> sigue el carril nuevo.
+# --- Tags 6 y 7: AVANZAR por tiempo y GIRAR 90 grados a la izquierda EN EL SITIO ---
+# Al activarse la maniobra, avanza durante TAG_AVANCE_S[tag] segundos,
+# frena un instante -> gira 90 grados a la izquierda sobre su eje -> sigue el carril nuevo.
 # El tag 6 solo lo hace si la orden es ir a descarga 3 o 4 (TAG13_IZQUIERDA_ESTACIONES). El 7 siempre.
 TAG_GIRO_PX = {6: 25, 7: 60}            # tamano (px) del tag al que EMPIEZA a contar el avance. Si el tag desaparece antes (sale de la imagen) habiendo llegado a la mitad de este tamano, cuenta igual  <-- CALIBRAR
-TAG_AVANCE_CM = {6: 20, 7: 40}          # cm que avanza (medidos con los encoders) desde ese momento, antes de girar
+TAG_AVANCE_S = {6: 6.0, 7: 8.0}       # segundos de avance antes del giro
 TAG_AVANCE_VEL = 35                     # velocidad (%) durante ese avance
-TAG_AVANCE_SEGUIR_CARRIL = True         # True = mientras avanza sigue corrigiendo con el carril (si lo ve). False = avanza recto sin mirar
-TAG_AVANCE_ANTICIPO_CM = 2.0            # manda frenar este poco ANTES de completar los cm (todavia se desliza al frenar)
+TAG_AVANCE_SEGUIR_CARRIL = (6,)         # tags que corrigen con el carril durante el avance
 TAG_PAUSA_S = 0.3                       # frena este tiempo entre el avance y el giro (que se asiente antes de girar)
 GIRO_90_CM = 17.5                       # <-- CALIBRAR: recorrido medio de cada rueda (cm) para girar 90 grados. Se calibra con /probar_giro (ver explicacion)
 GIRO_VEL = 35                           # fuerza (%) del giro en el sitio
 GIRO_ANTICIPO_CM = 2.0                  # manda frenar este poco antes de completar los 90 grados (el giro aun se desliza al frenar)
-TAG_AVANCE_TIMEOUT_S = 6.0              # seguridad: si el avance no se completa en este tiempo, se detiene
 TAG_GIRO_TIMEOUT_S = 6.0                # seguridad: si el giro no se completa en este tiempo, se detiene
-TAG_AVANCE_TRAS_PERDERLO = (7,)         # tags cuyo avance de TAG_AVANCE_CM empieza cuando DEJA DE VERLOS (no cuando los ve). El resto cuenta como antes (al medir TAG_GIRO_PX)
-TAG_PERDIDO_S = 0.3                     # segundos sin verlo para darlo por pasado (evita que un parpadeo del tag cuente como 'ya no lo veo'). Los cm se cuentan desde la ULTIMA vez que se vio
+TAG_AVANCE_TRAS_PERDERLO = (7,)         # tags cuyo avance de TAG_AVANCE_S empieza cuando DEJA DE VERLOS (no cuando los ve). El resto cuenta como antes (al medir TAG_GIRO_PX)
+TAG_PERDIDO_S = 0.3                     # segundos sin verlo para darlo por pasado (evita que un parpadeo del tag cuente como 'ya no lo veo'). Al confirmar la perdida empieza el avance cronometrado
 TAG_GIRO_MEMORIA_S = 1.5                # si el tag parpadea (deja de verse), sigue 'armado' este tiempo
 VELOCIDAD_APROX_TAG = 45                # velocidad maxima mientras se acerca a un tag de giro (ya lo vio pero aun no empieza el avance)
 

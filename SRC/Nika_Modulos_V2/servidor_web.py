@@ -8,11 +8,12 @@ Servidor Flask. Entrega la pagina (pagina.html), el video en vivo y responde a l
   /parar       freno                  /calibrar_suelo   aprende el color del suelo
   /reset_encoders   encoders en 0
   /probar_giro      prueba el giro de 90 grados (calibrar GIRO_90_CM)
+  /registro         descarga registro_curvas.csv (bitacora para afinar curvas)
 """
 import os
 import time
 
-from flask import Flask, Response, jsonify, request
+from flask import Flask, Response, jsonify, request, send_file
 
 from config import TAGS, CMD_RESET_ENC, PUERTO_WEB
 from memoria import mem
@@ -141,6 +142,14 @@ def bloquear_exposicion():
 @app.route("/liberar_exposicion")
 def liberar_exposicion():
     return camara.liberar_exposicion()
+
+
+@app.route("/registro")
+def registro_curvas():
+    from registro import ARCHIVO
+    if not os.path.exists(ARCHIVO):
+        return "Aun no hay registro (LOG_CURVAS = False o no se ha navegado)", 404
+    return send_file(ARCHIVO, mimetype="text/csv", as_attachment=True, download_name="registro_curvas.csv")
 
 
 @app.route("/reset_encoders")
