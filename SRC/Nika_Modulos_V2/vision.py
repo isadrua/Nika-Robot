@@ -11,7 +11,8 @@ No hace calculos propios: recibe un frame, le pide el trabajo a los modulos de v
 """
 import cv2
 
-from config import KERNEL, TAMANO_IMAGEN, RESCATE_SIN_COMPUERTA
+from memoria import mem
+from config import FRANJAS, ZONA_INICIO, KERNEL, TAMANO_IMAGEN, RESCATE_SIN_COMPUERTA
 import vision_carril
 import vision_tags
 import vision_obstaculos
@@ -49,6 +50,17 @@ def procesar(captura, calibrar_suelo=False):
     info = {"carril": car["valido"], "lineas": car["lineas"], "error": car["error"], "rumbo": car["rumbo"],
             "error_recta": car["error_recta"], "rumbo_recta": car["rumbo_recta"],
             "tags": {}, "obst_frac": 0.0, "obst_cm": None, "obst_eval": False}
+    # Comprobar donde estan las franjas validas: las dos ultimas disponibles
+    # tambien podrian estar lejos del robot. Con un solo borde pedimos que
+    # su separacion ya haya sido medida en esa misma franja.
+    y_inicio = int(alto * ZONA_INICIO)
+    paso = (alto - y_inicio) // FRANJAS
+    cercanas = 0
+    for (_, y), tipo in zip(car["centros"], car["tipos"]):
+        i = (y - y_inicio) // paso
+        if i >= FRANJAS - 4 and (tipo == "ambas" or mem.semi[i] is not None):
+            cercanas += 1
+    info["referencia_cercana"] = cercanas >= 2
     corredor = vision_carril.crear_corredor(car, ancho, alto)
 
     tags = vision_tags.detectar_tags(gris_tags, escala)

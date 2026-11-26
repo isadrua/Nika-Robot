@@ -34,6 +34,7 @@ from config import (TAGS, ORDEN_A_ESTACION, ACEPTAR_NUEVAS_ORDENES, FRAMES_CONFI
                     IR_ACTIVO, IR_OMITIR_OLVIDAR_S, APROX_MEMORIA_S,
                     ESTACIONES_CARGA, CARGA_ESPERA_DESCARGADO_S,
                     TAG_AVANCE_TRAS_PERDERLO, TAG_PERDIDO_S)
+from config import RECTA_AVANCE_CAUTELA, RECTA_RAMPA_INICIAL_S
 from memoria import mem
 import movimiento
 from sensores import esta_cargado
@@ -220,10 +221,8 @@ def ejecutar_maniobra(info, ahora):
 
 
 def revisar_tags_giro(info, ahora):
-    """Tags 7 y 6 (giro obligatorio a la izquierda). El tag se 'arma' al verlo. El 6 empieza la maniobra cuando mide
-    TAG_GIRO_PX px (o desaparece habiendo estado cerca). El 7 (TAG_AVANCE_TRAS_PERDERLO) espera a DEJAR DE VERLO el tag
-    y entonces empieza a cronometrar el avance. El 6 solo cuenta si la orden es descarga 3 o 4.
-    Devuelve True si en este frame empezo una maniobra (y ya mando el movimiento)."""
+    """Arma el tag al verlo y aplica el criterio de disparo configurado.
+    El 6 solo se arma para descarga 3 o 4."""
     vistos = info["tags"]
     for tag in list(mem.ultimo_giro_tag):
         if tag in vistos:
@@ -553,6 +552,14 @@ def decidir(info, confirmados, ir):
             mem.perdido_frames = 0
             mem.t_perdido_curva = None
             av, lat, giro = movimiento.calcular_mando(info)
+            if not mem.modo_curva and not mem.curva_frames:
+                progreso = min(1.0, max(0.0, (ahora - mem.t_inicio_nav) / RECTA_RAMPA_INICIAL_S))
+                if not info.get("referencia_cercana", True):
+                    progreso = 0.0
+                av = min(av, round(RECTA_AVANCE_CAUTELA + progreso * (VELOCIDAD_AUTO - RECTA_AVANCE_CAUTELA)))
+                # Conservar la correccion lateral hasta el margen disponible por rueda.
+                k = min(1.0, max(0, av - 5) / max(1, abs(lat) + abs(giro)))
+                lat, giro = round(lat * k), round(giro * k)
             lim = None                              # tope de velocidad (None = sin tope)
             if mem.meta is not None and ahora < mem.aprox_hasta:
                 lim = VELOCIDAD_APROXIMACION        # leyo el tag de su estacion: va lento buscando el faro IR
@@ -587,7 +594,8 @@ def decidir(info, confirmados, ir):
                     mem.ultima_accion = "curva sin ver lineas: sigo girando"
                     return
             mem.perdido_frames += 1
-            if mem.perdido_frames > FRAMES_PERDIDO:
+            limite_perdida = FRAMES_PERDIDO if mem.modo_curva else min(3, FRAMES_PERDIDO)
+            if mem.perdido_frames > limite_perdida:
                 movimiento.frenar()
                 mem.estado = "BUSCANDO"
                 mem.t_busqueda = ahora

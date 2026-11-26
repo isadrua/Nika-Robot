@@ -91,7 +91,9 @@ CAMARA_BUFFERS = 3
 # --- Navegacion en RECTA: clasica o rapida (nuevo) ---
 # False = como antes de los ajustes de "corregir mas rapido" (error con 3 franjas, giro suave, mismo suavizado).
 # True  = usa los valores *_RECTA de arriba y los de aqui (se guia solo por lo cercano y corrige mas rapido).
-MODO_RECTA_RAPIDO = False
+RECTA_AVANCE_CAUTELA = 38    # avance con referencia cercana debil o al arrancar
+RECTA_RAMPA_INICIAL_S = 3.0  # segundos hasta el avance normal con buena referencia
+MODO_RECTA_RAPIDO = True
 GANANCIA_GIRO_RECTA_RAPIDA = 0.38
 ZONA_MUERTA_RUMBO_RECTA_RAPIDA_PX = 8
 
@@ -131,7 +133,7 @@ ABRIR_CURVA_IZQ_PX = 38    # curvas a la IZQUIERDA (afuera = hacia la roja; cuid
 # -> espera los 9 pulsos que manda la base al terminar la carga/descarga (es lo unico que contesta) -> espera la condicion del
 # final de carrera (solo despues de una estacion, no al iniciar) -> sigue su camino.
 IR_ACTIVO = True            # False = SOLO para probar el carril sin la base: nunca se detiene en estaciones
-APROX_MEMORIA_S = 6.0       # tras ver por ultima vez el tag de su estacion, sigue lento buscando el faro durante estos segundos (si no lo encuentra, vuelve a la velocidad normal y lo reintenta en la siguiente vuelta)
+APROX_MEMORIA_S = 14.0       # tras ver por ultima vez el tag de su estacion, sigue lento buscando el faro durante estos segundos (si no lo encuentra, vuelve a la velocidad normal y lo reintenta en la siguiente vuelta)
 IR_OMITIR_OLVIDAR_S = 3.0   # la estacion recien atendida se ignora hasta que se deja de ver este tiempo (evita frenar otra vez con el mismo faro)
 ESTACIONES_CARGA = (0, 1)   # tags de las estaciones de CARGA. El resto (2 a 5) son de descarga
 CARGA_ESPERA_DESCARGADO_S = 2.0  # en una estacion de DESCARGA: segundos extra con el final de carrera en "descargado" antes de arrancar (precaucion)
@@ -225,7 +227,7 @@ FRAMES_CONFIRMAR_TAG = 4   # frames seguidos para creerle a un tag (identificaci
 ORDEN_VENTANA = 8          # los tags de ORDEN (8 a 13) se miran en los ultimos N frames, porque con el robot en movimiento se ven muy poco tiempo
 ORDEN_MIN_VISTAS = 2       # basta ver el tag de orden en este numero de esos frames (no tienen que ser seguidos) para aceptar la orden. Mas = mas seguro pero mas exigente
 TAG_MIN_PX = 25            # ignora tags mas pequenos que esto (falsos)
-VELOCIDAD_APROXIMACION = 14  # velocidad maxima (%) mientras busca el faro IR de su estacion (tras leer el tag de la meta). Antes 40, luego 25. Si aun va rapido, baja a 10-12; si el robot se queda sin fuerza y no avanza, sube de a 2
+VELOCIDAD_APROXIMACION = 8  # velocidad maxima (%) mientras busca el faro IR de su estacion (tras leer el tag de la meta)
 ACEPTAR_NUEVAS_ORDENES = False  # False = con una orden activa, ignora las demas ordenes hasta llegar
 META_VENTANA = 10          # para reconocer la meta se miran los ultimos N frames (el tag parpadea con el robot en movimiento)
 META_MIN_VISTAS = 2        # basta verla en este numero de esos frames (no tienen que ser seguidos) para reconocerla
@@ -249,7 +251,7 @@ TAG13_PERDIDA_RATIO = 0.5  # si el tag 13 desaparece (sale de la imagen) habiend
 # frena un instante -> gira 90 grados a la izquierda sobre su eje -> sigue el carril nuevo.
 # El tag 6 solo lo hace si la orden es ir a descarga 3 o 4 (TAG13_IZQUIERDA_ESTACIONES). El 7 siempre.
 TAG_GIRO_PX = {6: 25, 7: 60}            # tamano (px) del tag al que EMPIEZA a contar el avance. Si el tag desaparece antes (sale de la imagen) habiendo llegado a la mitad de este tamano, cuenta igual  <-- CALIBRAR
-TAG_AVANCE_S = {6: 6.0, 7: 8.0}       # segundos de avance antes del giro
+TAG_AVANCE_S = {6: 3.5, 7: 9.5}       # segundos de avance antes del giro
 TAG_AVANCE_VEL = 35                     # velocidad (%) durante ese avance
 TAG_AVANCE_SEGUIR_CARRIL = (6,)         # tags que corrigen con el carril durante el avance
 TAG_PAUSA_S = 0.3                       # frena este tiempo entre el avance y el giro (que se asiente antes de girar)
@@ -257,7 +259,7 @@ GIRO_90_CM = 17.5                       # <-- CALIBRAR: recorrido medio de cada 
 GIRO_VEL = 35                           # fuerza (%) del giro en el sitio
 GIRO_ANTICIPO_CM = 2.0                  # manda frenar este poco antes de completar los 90 grados (el giro aun se desliza al frenar)
 TAG_GIRO_TIMEOUT_S = 6.0                # seguridad: si el giro no se completa en este tiempo, se detiene
-TAG_AVANCE_TRAS_PERDERLO = (7,)         # tags cuyo avance de TAG_AVANCE_S empieza cuando DEJA DE VERLOS (no cuando los ve). El resto cuenta como antes (al medir TAG_GIRO_PX)
+TAG_AVANCE_TRAS_PERDERLO = (6, 7)         # tags cuyo avance de TAG_AVANCE_S empieza cuando DEJA DE VERLOS (no cuando los ve). El resto cuenta como antes (al medir TAG_GIRO_PX)
 TAG_PERDIDO_S = 0.3                     # segundos sin verlo para darlo por pasado (evita que un parpadeo del tag cuente como 'ya no lo veo'). Al confirmar la perdida empieza el avance cronometrado
 TAG_GIRO_MEMORIA_S = 1.5                # si el tag parpadea (deja de verse), sigue 'armado' este tiempo
 VELOCIDAD_APROX_TAG = 45                # velocidad maxima mientras se acerca a un tag de giro (ya lo vio pero aun no empieza el avance)
