@@ -39,7 +39,7 @@ ROJA_MARGEN_IZQ_PX = 60    # sin ver la azul, solo cuenta la roja que esta a la 
 USAR_HISTERESIS_COLOR = True   # False = como antes (solo el rango normal)
 ROJO_DEBIL_1 = (np.array([0, 100, 60]), np.array([10, 255, 255]))
 ROJO_DEBIL_2 = (np.array([170, 110, 60]), np.array([180, 255, 255]))
-AZUL_DEBIL = (np.array([90, 80, 60]), np.array([114, 255, 255]))
+AZUL_DEBIL = (np.array([88, 65, 50]), np.array([117, 255, 255]))
 # 2) Limpieza de la mascara mas fina: antes el "pincel" de 5x5 borraba las lineas lejanas (delgadas). Ahora se limpia
 #    con uno de 3x3 y se cierran los huecos a lo largo de la linea con uno vertical.
 KERNEL_FINO = np.ones((3, 3), np.uint8)
@@ -133,7 +133,7 @@ ABRIR_CURVA_IZQ_PX = 38    # curvas a la IZQUIERDA (afuera = hacia la roja; cuid
 # -> espera los 9 pulsos que manda la base al terminar la carga/descarga (es lo unico que contesta) -> espera la condicion del
 # final de carrera (solo despues de una estacion, no al iniciar) -> sigue su camino.
 IR_ACTIVO = True            # False = SOLO para probar el carril sin la base: nunca se detiene en estaciones
-APROX_MEMORIA_S = 14.0       # tras ver por ultima vez el tag de su estacion, sigue lento buscando el faro durante estos segundos (si no lo encuentra, vuelve a la velocidad normal y lo reintenta en la siguiente vuelta)
+APROX_MEMORIA_S = 22.0       # tras ver por ultima vez el tag de su estacion, sigue lento buscando el faro durante estos segundos (si no lo encuentra, vuelve a la velocidad normal y lo reintenta en la siguiente vuelta)
 IR_OMITIR_OLVIDAR_S = 3.0   # la estacion recien atendida se ignora hasta que se deja de ver este tiempo (evita frenar otra vez con el mismo faro)
 ESTACIONES_CARGA = (0, 1)   # tags de las estaciones de CARGA. El resto (2 a 5) son de descarga
 CARGA_ESPERA_DESCARGADO_S = 2.0  # en una estacion de DESCARGA: segundos extra con el final de carrera en "descargado" antes de arrancar (precaucion)
@@ -227,7 +227,7 @@ FRAMES_CONFIRMAR_TAG = 4   # frames seguidos para creerle a un tag (identificaci
 ORDEN_VENTANA = 8          # los tags de ORDEN (8 a 13) se miran en los ultimos N frames, porque con el robot en movimiento se ven muy poco tiempo
 ORDEN_MIN_VISTAS = 2       # basta ver el tag de orden en este numero de esos frames (no tienen que ser seguidos) para aceptar la orden. Mas = mas seguro pero mas exigente
 TAG_MIN_PX = 25            # ignora tags mas pequenos que esto (falsos)
-VELOCIDAD_APROXIMACION = 8  # velocidad maxima (%) mientras busca el faro IR de su estacion (tras leer el tag de la meta)
+VELOCIDAD_APROXIMACION = 5  # velocidad maxima (%) mientras busca el faro IR de su estacion (tras leer el tag de la meta)
 ACEPTAR_NUEVAS_ORDENES = False  # False = con una orden activa, ignora las demas ordenes hasta llegar
 META_VENTANA = 10          # para reconocer la meta se miran los ultimos N frames (el tag parpadea con el robot en movimiento)
 META_MIN_VISTAS = 2        # basta verla en este numero de esos frames (no tienen que ser seguidos) para reconocerla
@@ -251,7 +251,7 @@ TAG13_PERDIDA_RATIO = 0.5  # si el tag 13 desaparece (sale de la imagen) habiend
 # frena un instante -> gira 90 grados a la izquierda sobre su eje -> sigue el carril nuevo.
 # El tag 6 solo lo hace si la orden es ir a descarga 3 o 4 (TAG13_IZQUIERDA_ESTACIONES). El 7 siempre.
 TAG_GIRO_PX = {6: 25, 7: 60}            # tamano (px) del tag al que EMPIEZA a contar el avance. Si el tag desaparece antes (sale de la imagen) habiendo llegado a la mitad de este tamano, cuenta igual  <-- CALIBRAR
-TAG_AVANCE_S = {6: 3.5, 7: 9.5}       # segundos de avance antes del giro
+TAG_AVANCE_S = {6: 8.0, 7: 8.0}       # segundos de avance antes del giro
 TAG_AVANCE_VEL = 35                     # velocidad (%) durante ese avance
 TAG_AVANCE_SEGUIR_CARRIL = (6,)         # tags que corrigen con el carril durante el avance
 TAG_PAUSA_S = 0.3                       # frena este tiempo entre el avance y el giro (que se asiente antes de girar)
@@ -320,7 +320,7 @@ PUERTO_WEB = 8000            # la pagina de Nika se abre en  http://IP_DE_LA_RAS
 # Rangos de color en HSV (H, S, V). El rojo da la vuelta en H, por eso tiene dos rangos.
 ROJO_1 = (np.array([0, 135, 90]), np.array([8, 255, 255]))      # antes [0,120,70]-[10,...]. Mas saturacion/brillo minimos y menos H = no toma cafe ni piel
 ROJO_2 = (np.array([172, 150, 90]), np.array([180, 255, 255]))
-AZUL_CLARO = (np.array([92, 110, 90]), np.array([112, 255, 255]))   # azul claro fuerte (H de 92 a 112)
+AZUL_CLARO = (np.array([90, 90, 75]), np.array([115, 255, 255]))   # azul claro fuerte (H de 90 a 115)
 
 KERNEL = np.ones((5, 5), np.uint8)       # "pincel" 5x5 para limpiar ruido en las mascaras
 FUENTE = cv2.FONT_HERSHEY_SIMPLEX        # letra para escribir textos sobre el video

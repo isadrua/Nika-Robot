@@ -26,7 +26,7 @@ PULSOS_ESTACION = {0: 2, 1: 3, 2: 4, 3: 5, 4: 6, 5: 7}
 PULSOS_FIN = 9    # La base los manda al terminar la carga/descarga
 PULSO_S = 0.200
 PAUSA_S = 0.200
-PAUSA_INICIAL_S = 0.250
+PAUSA_INICIAL_S = 0.0
 MIN_PULSO_S = 0.050
 MAX_PULSO_S = 0.500
 SILENCIO_RAFAGA_S = 0.700
@@ -196,38 +196,81 @@ class EnlaceEstaciones:
         self._recibir(operacion)
 
     def _recibir(self, operacion):
-        """Espera los 9 pulsos de la base, sin limite de tiempo (la carga/descarga puede tardar lo que sea).
-        Una rafaga de otra cantidad (reflejo, ruido) se ignora."""
-        # Eliminar luz del faro y reflexiones propias registradas durante el envio.
+        # El lector usa tiempos de los flancos del GPIO para medir cada pulso.
         inicio_rx = monotonic()
+        oscuro_desde = (inicio_rx if self._lineas.get_value(RX) != self._value.ACTIVE
+                        else None)
+        limite = inicio_rx + 4.0
+        operacion.fase = "ESPERA_OSCURIDAD"
         rafaga = Rafaga()
         secuencia = None
+
+        def error(mensaje):
+            operacion.detalle = mensaje
+            operacion.fase = "ERROR"
+            print("Estacion IR:", mensaje, flush=True)
+
+        def avanzar(instante):
+            nonlocal limite
+            if operacion.fase == "ESPERA_OSCURIDAD":
+                if oscuro_desde is not None and oscuro_desde + 0.100 <= min(instante, limite):
+                    operacion.fase = "ESPERA_ACEPTACION"
+                    limite = oscuro_desde + 0.100 + 4.0
+                elif instante >= limite:
+                    error("No se detectaron 100 ms de oscuridad tras enviar el ID")
+                    return True
+                else:
+                    return False
+
+            cantidad = rafaga.terminar(instante)
+            if cantidad is not None:
+                print(f"Estacion IR: {operacion.fase}, {cantidad} pulsos", flush=True)
+                if operacion.fase == "ESPERA_ACEPTACION":
+                    if cantidad == 8:
+                        operacion.fase = "RECHAZADO"
+                        return True
+                    if cantidad != 9:
+                        error(f"Respuesta de entrada inesperada: {cantidad} pulsos")
+                        return True
+                    operacion.fase = "ESPERA_FIN"
+                    print("Estacion IR: aceptada; esperando la segunda rafaga", flush=True)
+                elif cantidad == PULSOS_FIN:
+                    operacion.fase = "COMPLETO"
+                    return True
+                else:
+                    error(f"Respuesta final inesperada: {cantidad} pulsos")
+                    return True
+
+            if operacion.fase == "ESPERA_ACEPTACION" and instante >= limite:
+                # El plazo es para el primer pulso. Una ráfaga iniciada a
+                # tiempo puede terminar después de los cuatro segundos.
+                pulso_en_curso = (rafaga.inicio is not None
+                                  and rafaga.inicio <= limite
+                                  and instante - rafaga.inicio <= MAX_PULSO_S)
+                if not rafaga.cantidad and not pulso_en_curso:
+                    error("La estacion no inicio una respuesta en 4 segundos")
+                    return True
+            return False
+
         while self._activo(operacion):
-            if self._lineas.wait_edge_events(0.020):
+            if self._lineas.wait_edge_events(0.010):
                 for evento in self._lineas.read_edge_events():
                     instante = evento.timestamp_ns / 1_000_000_000
                     if instante < inicio_rx:
                         continue
                     if secuencia is not None and evento.line_seqno != secuencia + 1:
-                        print("Estacion IR: se perdieron flancos del GPIO, descarto la rafaga en curso", flush=True)
-                        rafaga = Rafaga()
-                    secuencia = evento.line_seqno
-                    if self._es_fin(operacion, rafaga.terminar(instante)):
+                        error("Se perdieron flancos del receptor durante el intercambio")
                         return
-                    rafaga.flanco(instante, evento.event_type == self._subida)
-            if self._es_fin(operacion, rafaga.terminar(monotonic())):
+                    secuencia = evento.line_seqno
+                    if avanzar(instante):
+                        return
+                    hay_luz = evento.event_type == self._subida
+                    if operacion.fase == "ESPERA_OSCURIDAD":
+                        oscuro_desde = None if hay_luz else instante
+                    else:
+                        rafaga.flanco(instante, hay_luz)
+            elif avanzar(monotonic()):
                 return
-
-    @staticmethod
-    def _es_fin(operacion, cantidad):
-        """True si la rafaga recien terminada fue la de 9 pulsos (entonces marca el intercambio COMPLETO)."""
-        if cantidad is None:
-            return False
-        print(f"Estacion IR: {cantidad} pulsos", flush=True)
-        if cantidad == PULSOS_FIN:
-            operacion.fase = "COMPLETO"
-            return True
-        return False
 
 
 class EnlaceNulo:
