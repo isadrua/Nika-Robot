@@ -85,6 +85,7 @@ class Memoria:
         self.ir_tx = False              # el emisor IR esta encendido ahora
         self.ir_racha = 0.0             # segundos seguidos que lleva viendo luz
         self.ir_ultima = 0.0            # duracion de la ultima racha de luz terminada
+        self.faro_freno = False         # True = el hilo IR frenó al ver el faro: se bloquean las ordenes AUTO de avance hasta que decisiones.py toma el control
         self.faro_visto = False         # True mientras el receptor IR ve la luz continua del faro (solo para mostrarlo en la web)
         self.orden_consumida = None     # tag de orden ya cumplido: no se vuelve a aceptar mientras siga a la vista
         self.ultimo_tam_meta = 0.0      # ultimo tamano (px) con el que se vio el tag de la meta

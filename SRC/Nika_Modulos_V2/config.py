@@ -166,6 +166,8 @@ BLOQUEAR_EXPOSICION = True  # True = al arrancar fija exposicion y balance de bl
 
 # --- Curvas ---
 IGNORAR_AZUL_EN_CURVA = True   # en una curva ignora la linea azul (interna) y se guia solo por la roja
+SOLO_CURVAS_IZQUIERDA = True   # v10.4: la pista solo tiene curvas a la izquierda; un rumbo a la derecha nunca activa el modo curva
+ERROR_MAX_PX = 120         # v10.4: tope del desvio (px) antes de convertirlo en lateral
 CURVA_ENTRAR_PX = 30       # si la curva (rumbo) pasa de esto, es una curva
 CURVA_SALIR_PX = 15        # si la curva baja de esto, ya es recta
 CURVA_FRAMES_ENTRAR = 3    # frames seguidos para entrar en modo curva
@@ -173,7 +175,7 @@ CURVA_FRAMES_SALIR = 8     # frames seguidos de recta para salir del modo curva
 ABRIR_CURVA_PX = 35        # (ya no se usa directo: ver ABRIR_CURVA_DER_PX y ABRIR_CURVA_IZQ_PX) | cuanto se abre la curva hacia afuera (px). 0 = no se abre. Era 45 (se acercaba demasiado a la roja). En una curva a la IZQUIERDA 'afuera' es hacia la ROJA; en una a la derecha, hacia la azul
 CURVA_SALIDA_S = 0.55          # duracion de la salida desde que se endereza el tramo cercano
 CURVA_GIRO_SALIDA = 23         # mando minimo inicial de giro al salir (%)
-CURVA_ESPERA_GIRO_S = 1.0       # desde la primera deteccion de curva durante la navegacion
+CURVA_ESPERA_GIRO_S = 0.4       # v10.4 (era 1.0). Con el rumbo cercano ya activo la curva se detecta mas tarde, asi que casi no hace falta esperar. Si ahora gira MUY pronto: 0.6 | si gira tarde: 0.2
 CURVA_RAMPA_GIRO_S = 0.5        # tiempo para alcanzar el giro solicitado tras la espera
 CURVA_SESGO_ROJA_PX = -12    # empuje EXTRA hacia la linea roja en cualquier curva (px). Util si quieres ir pegado a la roja tambien en curvas a la derecha. Negativo = se aleja de la roja
 GIRO_MIN_CURVA = 14        # giro minimo (%) que mantiene dentro de una curva aunque la camara ya vea recta adelante (evita irse de largo al SALIR). 0 = apagado

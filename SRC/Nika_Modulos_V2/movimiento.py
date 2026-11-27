@@ -23,6 +23,8 @@ import registro
 
 # Sesgo lateral: corre el objetivo hacia la linea AZUL (izquierda), lejos de la roja. Se ajusta en config.py (SESGO_LATERAL_PX).
 SESGO_LATERAL_PX = getattr(_cfg, "SESGO_LATERAL_PX", 12)
+SOLO_CURVAS_IZQUIERDA = getattr(_cfg, "SOLO_CURVAS_IZQUIERDA", True)   # la pista solo tiene curvas a la izquierda
+ERROR_MAX_PX = getattr(_cfg, "ERROR_MAX_PX", 120)                       # tope del desvio (en el registro llegaba a -528 px)
 
 
 def limitar(valor, maximo):
@@ -67,7 +69,7 @@ def actualizar_modo_curva(info):
     cerca = info.get("rumbo_cerca", info["rumbo"])
     sentido = 1 if cerca > 0 else -1
     ahora = time.monotonic()
-    fuerte = abs(cerca) >= CURVA_ENTRAR_PX
+    fuerte = abs(cerca) >= CURVA_ENTRAR_PX and (cerca < 0 or not SOLO_CURVAS_IZQUIERDA)   # rumbo > 0 (derecha) = ruido
     if mem.modo_curva:
         recta_confirmada = mem.salida_curva_s is not None and ahora - mem.salida_curva_s >= 0.18
         siguiente = fuerte and (sentido != mem.curva_dir or recta_confirmada)
@@ -148,6 +150,7 @@ def calcular_mando(info):
         abrir = ABRIR_CURVA_DER_PX if mem.curva_dir > 0 else ABRIR_CURVA_IZQ_PX
         error = error - mem.curva_dir * abrir * fuerza * entrada + CURVA_SESGO_ROJA_PX * fuerza
     error = error - SESGO_LATERAL_PX          # sesgo: mas lejos de la roja (positivo = hacia la azul)
+    error = limitar(error, ERROR_MAX_PX)      # un desvio absurdo (linea fuera de la imagen) no debe disparar el lateral
     lat = 0.0 if abs(error) < zm_lat else error * gan_lat
     # En RECTA (sin curva) se usa el giro suave de siempre; asi no zigzaguea y centra bien. En cuanto la
     # curva es seria (rumbo >= CURVA_ENTRAR_PX) o ya esta en modo curva, se usa el giro fuerte de curvas.

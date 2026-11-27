@@ -38,6 +38,15 @@ def en_zona_curva():
     return mem.modo_curva or abs(mem.ultimo_info.get("rumbo", 0.0)) >= CURVA_PREVIA_FRAC * CURVA_ENTRAR_PX
 
 
+def puede_aprender_recta():
+    """v10.4: True solo cuando Nika va en RECTA de verdad (ni en curva, ni entrando a una, ni con curva visible adelante).
+    La separacion roja-azul y el ancho de las lineas SOLO se aprenden aqui: en curva la pista se ve inclinada y
+    las medidas horizontales salen distintas, y contaminaban el promedio."""
+    u = mem.ultimo_info
+    rumbo_max = max(abs(u.get("rumbo", 0.0)), abs(u.get("rumbo_cerca", 0.0)))
+    return (not mem.modo_curva) and mem.curva_frames == 0 and rumbo_max < CURVA_PREVIA_FRAC * CURVA_ENTRAR_PX
+
+
 def limpiar(mascara):
     """Quita puntitos sueltos (OPEN) y tapa huecos pequenos (CLOSE)."""
     mascara = cv2.morphologyEx(mascara, cv2.MORPH_OPEN, KERNEL_FINO)     # 3x3: ya no borra las lineas lejanas (delgadas)
@@ -403,6 +412,7 @@ def _elegir_franja(rojo, azul, y1, y2, i, ancho, ys):
 # =====================================================================
 def _analizar(rojo, azul, ancho, alto, filtro):
     semi = mem.semi
+    aprender = puede_aprender_recta()       # v10.4: separacion y anchos solo se aprenden en recta
     y_inicio = int(alto * ZONA_INICIO)
     alto_franja = (alto - y_inicio) // FRANJAS
     ys = [y_inicio + i * alto_franja + alto_franja // 2 for i in range(FRANJAS)]
@@ -453,7 +463,13 @@ def _analizar(rojo, azul, ancho, alto, filtro):
                     mem.semi_rechazos[i] = 0
             else:
                 mem.semi_rechazos[i] = 0
-                semi[i] = nuevo if semi[i] is None else 0.9 * semi[i] + 0.1 * nuevo
+                if semi[i] is None:
+                    # franja sin medida: solo se aprende en recta (en curva se usa la de la franja vecina). Unica excepcion:
+                    # si NO hay ninguna medida todavia (arranque), se acepta la primera para no quedar ciego.
+                    if aprender or all(s is None for s in semi):
+                        semi[i] = nuevo
+                elif aprender:
+                    semi[i] = 0.9 * semi[i] + 0.1 * nuevo
                 c, tipo, mitad = (xr + xa) / 2.0, "ambas", abs(xr - xa) / 2.0
         elif xr is not None and xa is None and mr >= MIN_PX_UNA_LINEA:
             ref = semi_estimada(i)
@@ -476,11 +492,11 @@ def _analizar(rojo, azul, ancho, alto, filtro):
             if filtro:      # recuerda donde esta cada linea y que tan ancha es (solo lo que se uso de verdad)
                 if tipo in ("ambas", "roja") and g_r is not None:
                     nuevo_xr[i] = xr
-                    if not g_r["pegado"]:
+                    if aprender and not g_r["pegado"]:
                         _aprender_ancho("roja", i, g_r["ancho"])
                 if tipo in ("ambas", "azul") and g_a is not None:
                     nuevo_xa[i] = xa
-                    if not g_a["pegado"]:
+                    if aprender and not g_a["pegado"]:
                         _aprender_ancho("azul", i, g_a["ancho"])
 
     res = {"valido": len(centros) >= 2, "centros": centros, "izq": izq, "der": der,

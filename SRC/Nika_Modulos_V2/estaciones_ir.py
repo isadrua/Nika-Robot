@@ -16,6 +16,9 @@ from queue import Empty, Queue
 from threading import Event, Thread
 from time import monotonic
 
+import comunicacion
+from memoria import mem
+
 
 RX = 23  # Pin fisico 16, DO del receptor
 TX = 24  # Pin fisico 18, emisor KY-005
@@ -30,7 +33,9 @@ PAUSA_INICIAL_S = 0.0
 MIN_PULSO_S = 0.050
 MAX_PULSO_S = 0.500
 SILENCIO_RAFAGA_S = 0.700
-FARO_S = 0.300     # luz continua minima para dar por visto el faro (igual que TIEMPO_FARO_MS = 300 del codigo de la ESP32; mayor que un pulso de 0.2 s y menor que 0.5 s). Menos = frena antes
+FARO_S = 0.030     # luz continua minima para dar por visto el faro (igual que TIEMPO_FARO_MS = 300 del codigo de la ESP32; mayor que un pulso de 0.2 s y menor que 0.5 s). Menos = frena antes
+FARO_FRENO_DIRECTO = True  # v10.4: el PROPIO hilo IR manda el freno a la ESP32 en el instante en que ve el faro (sin esperar al siguiente frame de la camara)
+POLL_S = 0.003            # v10.4: cada cuanto mira el receptor este hilo (era 0.010)
 FARO_HUECO_S = 0.040      # un parpadeo de oscuridad mas corto que esto NO reinicia la cuenta (el receptor digital a veces parpadea con luz ambiente)
 FARO_RETENCION_S = 0.400  # el faro se da por visto hasta este tiempo despues de la ultima vez que se vio (el ciclo de la camara es mas lento que este hilo)
 
@@ -97,6 +102,8 @@ class EnlaceEstaciones:
         self._tx = False           # el emisor esta encendido en este instante
         self._racha_s = 0.0        # cuanto lleva viendo luz SIN parar (necesita FARO_S para ser faro)
         self._ultima_racha = 0.0   # duracion de la ultima racha de luz que ya termino
+        self._armado = False       # decisiones.py lo activa solo cuando Nika debe parar si ve el faro
+        self._disparado = False    # ya se mando el freno directo para este faro
         self.error = None
 
     def __enter__(self):
@@ -127,6 +134,20 @@ class EnlaceEstaciones:
 
     def faro(self):
         return self._faro or (monotonic() - self._faro_t) <= FARO_RETENCION_S
+
+    def armar(self, valor):
+        self._armado = bool(valor)
+
+    def _frenar_ya(self):
+        """Freno inmediato desde este hilo. Primero se bloquean las ordenes auto de avance (mem.faro_freno) y luego se frena."""
+        try:
+            mem.faro_freno = True
+            for _ in range(2):
+                if comunicacion.parar_esp32():
+                    break
+            print("Faro IR: freno directo", flush=True)
+        except Exception as e:
+            print("Faro IR: no pude frenar directo:", e, flush=True)
 
     def luz(self):
         return self._luz
@@ -181,13 +202,18 @@ class EnlaceEstaciones:
         self._faro = self._ultima_luz is not None and ahora - self._ultima_luz >= FARO_S
         if self._faro:
             self._faro_t = ahora
+        if not self._faro:
+            self._disparado = False
+        elif FARO_FRENO_DIRECTO and self._armado and not self._disparado:
+            self._disparado = True
+            self._frenar_ya()
 
     def _bucle(self):
         operacion = None
         try:
             while not self._salir.is_set():
                 try:
-                    operacion = self._cola.get(timeout=0.010)
+                    operacion = self._cola.get(timeout=POLL_S)
                 except Empty:
                     self._vigilar_faro()
                     continue
@@ -315,6 +341,9 @@ class EnlaceNulo:
 
     def faro(self):
         return False
+
+    def armar(self, valor):
+        pass
 
     def luz(self):
         return False

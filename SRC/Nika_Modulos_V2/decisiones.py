@@ -122,6 +122,7 @@ def iniciar_maniobra(tag, ahora):
     """Avanza durante el tiempo del tag y luego frena y gira sobre su eje."""
     mem.armado_tam.clear()
     mem.armado_t.clear()
+    mem.faro_freno = False
     mem.tag_giro_activo = tag
     mem.ultimo_giro_tag[tag] = ahora
     mem.t13 = "girando"
@@ -297,6 +298,7 @@ def _seguir_navegando(ahora, omitir):
     mem.lat_f = mem.giro_f = 0.0
     mem.perdido_frames = 0
     mem.av_f = float(VELOCIDAD_APROXIMACION)
+    mem.faro_freno = False
     mem.estado = "NAVEGANDO"
 
 
@@ -343,6 +345,8 @@ def revisar_estaciones(info, confirmados, ahora, ir):
     # de que hay que ir despacio escuchando; nunca frena por si solo. Con el tag ya visto (armada) tambien frena si aparece el faro.
     faro = bool((mem.aprox_hasta or mem.meta_armada) and ir.faro())
     mem.faro_visto = faro
+    if mem.faro_freno and not faro:
+        mem.faro_freno = False               # el faro se apago antes de que el ciclo lo viera: sigue su camino
     if faro:
         if not movimiento.frenar():
             mem.estado = "DETENIDO: no pude frenar para la estacion"
@@ -480,6 +484,12 @@ def decidir(info, confirmados, ir):
     # Estado del enlace IR para mostrarlo en la web (se copia en cada ciclo, en cualquier estado)
     mem.ir_rx, mem.ir_tx = ir.luz(), ir.emisor()
     mem.ir_racha, mem.ir_ultima = ir.racha(), ir.ultima_racha()
+    # v10.4: el hilo IR frena SOLO, al instante, cuando ve el faro Y esta armado. Aqui se decide cuando esta armado
+    # (lo mismo que exige revisar_estaciones para frenar: orden activa + tag de su estacion reconocido / aproximando).
+    ir.armar(bool(IR_ACTIVO and mem.estado == "NAVEGANDO" and mem.meta is not None
+                  and mem.estacion_omitida != mem.meta and (mem.aprox_hasta or mem.meta_armada)))
+    if mem.faro_freno and mem.estado not in ("NAVEGANDO", "ESTACION_IR"):
+        mem.faro_freno = False
     # En manual manda la persona. Parado (DETENIDO / OBSTACULO) se repite el freno: si el primero se perdio, no sigue rodando.
     if mem.estado == "MANUAL":
         return

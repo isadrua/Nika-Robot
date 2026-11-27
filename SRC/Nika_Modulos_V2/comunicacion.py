@@ -62,6 +62,8 @@ def enviar(cmd, datos=(), origen="sistema"):
                 return False
             if origen == "auto" and mem.modo_manual:
                 return False
+            if origen == "auto" and mem.faro_freno:      # el hilo IR ya freno por el faro: ninguna orden vieja lo hace avanzar
+                return False
         try:
             bus.escribir([cmd] + list(datos) if datos else [cmd, 0])
             return True

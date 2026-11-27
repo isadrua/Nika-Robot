@@ -48,6 +48,7 @@ def procesar(captura, calibrar_suelo=False):
             seg["rojo"], seg["azul"], seg["fuera"], seg["compuerta"] = rojo_sin, azul_sin, None, None
     vision_carril.actualizar_compuerta(car)
     info = {"carril": car["valido"], "lineas": car["lineas"], "error": car["error"], "rumbo": car["rumbo"],
+            "rumbo_cerca": car["rumbo_cerca"],      # v10.4: faltaba. Sin esto todo el ajuste de rumbo cercano estaba inactivo
             "error_recta": car["error_recta"], "rumbo_recta": car["rumbo_recta"],
             "tags": {}, "obst_frac": 0.0, "obst_cm": None, "obst_eval": False}
     # Comprobar donde estan las franjas validas: las dos ultimas disponibles
