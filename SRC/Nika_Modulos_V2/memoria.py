@@ -70,6 +70,8 @@ class Memoria:
         self.t_libre = None
         self.ultima_accion = "-"
         # Estaciones: aproximacion lenta, faro IR, pulsos y salida
+        self.meta_armada = False        # True = ya reconocio el tag de su estacion: la aproximacion lenta empieza cuando DEJA de verlo
+        self.meta_visto_t = 0.0         # ultima vez (reloj monotonico) que vio el tag de su estacion
         self.aprox_hasta = 0.0          # hasta cuando (hora) sigue en aproximacion lenta buscando el faro (se renueva al ver el tag de su estacion)
         self.estacion_cercana = None    # id del tag de la estacion frente a la que freno (None = ninguna)
         self.estacion_salida = None     # estacion en la que esta esperando la condicion del final de carrera para arrancar
@@ -78,6 +80,12 @@ class Memoria:
         self.estacion_omitida = None    # estacion que ya atendio: no se vuelve a parar en ella hasta dejar de verla
         self.omitida_visto_en = 0.0     # ultima vez (hora) que se vio la estacion omitida
         self.intercambio_ir = None      # intercambio de pulsos en curso (lo maneja estaciones_ir.py)
+        self.aprox_modo = ""            # como se esta aproximando: pulsos / continuo (solo para la web)
+        self.ir_rx = False              # el receptor IR ve luz ahora (se copia cada ciclo, solo para la web)
+        self.ir_tx = False              # el emisor IR esta encendido ahora
+        self.ir_racha = 0.0             # segundos seguidos que lleva viendo luz
+        self.ir_ultima = 0.0            # duracion de la ultima racha de luz terminada
+        self.faro_visto = False         # True mientras el receptor IR ve la luz continua del faro (solo para mostrarlo en la web)
         self.orden_consumida = None     # tag de orden ya cumplido: no se vuelve a aceptar mientras siga a la vista
         self.ultimo_tam_meta = 0.0      # ultimo tamano (px) con el que se vio el tag de la meta
         self.hist_meta = []             # tamano del tag de la meta en los ultimos frames (None = no se vio)

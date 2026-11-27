@@ -21,7 +21,7 @@ from config import (ROJO_1, ROJO_2, AZUL_CLARO, KERNEL, FUENTE, C_ROJO, C_CELEST
                     SALTO_MAX_PX, PRIOR_FRAMES_MAX, SEP_PAR_TOL_PEGADO,
                     USAR_HISTERESIS_COLOR, ROJO_DEBIL_1, ROJO_DEBIL_2, AZUL_DEBIL, KERNEL_FINO, KERNEL_UNIR_V,
                     ROJA_MARGEN_IZQ_CURVA_PX, SALTO_MAX_CURVA_PX,
-                    RUMBO_MAX_FRANJAS, RUMBO_GIRO_FRANJAS, RUMBO_PESO_CERCA, RUMBO_ESPAN_PX, VIDEO_INFO,
+                    RUMBO_MAX_FRANJAS, RUMBO_MAX_PX, RUMBO_GIRO_FRANJAS, RUMBO_PESO_CERCA, RUMBO_ESPAN_PX, VIDEO_INFO,
                     PUNTOS_GUIA_RECTA, CURVA_ENTRAR_PX, CURVA_PREVIA_FRAC, COMPUERTA_MARGEN_REL_CURVA,
                     COMPUERTA_MARGEN_MIN_PX_CURVA, COMPUERTA_DENTRO_MIN_CURVA, SEPARACION_TOL_CURVA, ANCHO_LINEA_TOL_CURVA,
                     LARGO_MIN_PX_CURVA, AREA_MIN_ANALISIS_CURVA, VIDEO_CARRIL)
@@ -542,6 +542,8 @@ def _analizar(rojo, azul, ancho, alto, filtro):
         pendiente = np.polyfit(yy, xs, 1, w=pesos)[0]
         espan = RUMBO_ESPAN_PX if span >= 120 else span        # con muy pocas franjas no se extrapola (seria puro ruido)
         res["rumbo_recta"] = float(-pendiente * espan)
+    for clave in ("rumbo", "rumbo_cerca", "rumbo_recta"):      # recorta los picos de ruido del rumbo (ver RUMBO_MAX_PX)
+        res[clave] = max(-RUMBO_MAX_PX, min(RUMBO_MAX_PX, res[clave]))
     return res
 
 

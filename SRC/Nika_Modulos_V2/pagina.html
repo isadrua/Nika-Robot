@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -108,6 +107,8 @@
     <span class="chip gris" id="chipObst">Suelo sin calibrar</span>
     <span class="chip gris" id="chipEsp">ESP32</span>
     <span class="chip gris" id="chipCarga">Carga ...</span>
+    <span class="chip gris" id="chipRx">RX ...</span>
+    <span class="chip gris" id="chipTx">TX ...</span>
   </header>
 
   <div class="video">
@@ -208,8 +209,14 @@
       if (d.cargado === null) { c.textContent = 'Carga: sin sensor'; c.className = 'chip gris'; }
       else if (d.cargado) { c.textContent = 'CARGADO'; c.className = 'chip verde'; }
       else { c.textContent = 'SIN CARGA'; c.className = 'chip naranja'; }
+      const rx = $('chipRx');
+      if (d.ir_rx) { rx.textContent = 'RX: LUZ ' + fmt(d.ir_racha, 2) + ' s'; rx.className = 'chip ' + (d.faro_visto ? 'verde' : 'naranja'); }
+      else { rx.textContent = 'RX: oscuro (ultima luz ' + fmt(d.ir_ultima, 2) + ' s)'; rx.className = 'chip gris'; }
+      const tx = $('chipTx');
+      tx.textContent = d.ir_tx ? 'TX: EMITIENDO' : 'TX: apagado';
+      tx.className = 'chip ' + (d.ir_tx ? 'azul' : 'gris');
       $('iMeta').textContent = d.meta || 'ninguna (sigo el carril)';
-      $('iDist').textContent = d.buscando_faro ? 'buscando el faro (lento)' + (d.tam_meta ? ' - tag ' + d.tam_meta + ' px' : '') : '-';
+      $('iDist').textContent = d.faro_visto ? 'FARO DETECTADO por el receptor' : (d.buscando_faro ? 'buscando el faro (' + (d.aprox_modo || '?') + ')' + (d.tam_meta ? ' - tag ' + d.tam_meta + ' px' : '') : (d.meta_armada ? 'QR visto: empiezo al dejar de verlo' : '-'));
       $('iAccion').textContent = d.accion;
       $('iTiempo').textContent = d.tiempo + ' s';
       $('iLineas').textContent = d.lineas;

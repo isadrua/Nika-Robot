@@ -55,6 +55,7 @@ SALTO_MAX_CURVA_PX = 140         # como SALTO_MAX_PX pero dentro de una curva
 # las ganancias, etc. siguen valiendo igual.
 RUMBO_MAX_FRANJAS = 7      # cuantas franjas (las mas cercanas al robot) se usan para medir la curva
 RUMBO_PESO_CERCA = 3.0     # la franja mas cercana pesa esto veces mas que la mas lejana (1 = todas iguales)
+RUMBO_MAX_PX = 300         # tope del rumbo (curva) en px: en el registro aparecian picos de 400-700 px (ruido al ver una sola linea en curva cerrada) que sacudian el giro. Ningun giro real pasa de esto
 RUMBO_ESPAN_PX = 300       # alto de referencia con el que se expresa el rumbo (no lo cambies si no cambias todo lo demas)
 
 # --- Video y pantalla (nuevo) ---
@@ -157,7 +158,7 @@ PRIOR_FRAMES_MAX = 8       # frames sin carril antes de olvidar donde estaban la
 # corrigiendo poco a poco hacia el que ve ahora (la luz cambia de una curva a otra). NO aprende
 # nada si hay algo raro delante, asi que un obstaculo nunca se 'aprende' como suelo.
 AUTO_RECALIBRAR_SUELO = True
-AUTO_SUELO_CADA_S = 1.0    # cada cuantos segundos se corrige
+AUTO_SUELO_CADA_S = 0.8    # cada cuantos segundos se corrige
 AUTO_SUELO_ALFA = 0.25     # cuanto se acerca al color actual en cada correccion (0.25 = 25%)
 AUTO_SUELO_MAX_MALO = 0.05 # solo corrige si menos de esta fraccion de la zona vigilada difiere del suelo
 AUTO_SUELO_MAX_SALTO = 20  # ni aun asi acepta un cambio de color mayor que esto de una sola vez (Lab)
@@ -227,7 +228,13 @@ FRAMES_CONFIRMAR_TAG = 4   # frames seguidos para creerle a un tag (identificaci
 ORDEN_VENTANA = 8          # los tags de ORDEN (8 a 13) se miran en los ultimos N frames, porque con el robot en movimiento se ven muy poco tiempo
 ORDEN_MIN_VISTAS = 2       # basta ver el tag de orden en este numero de esos frames (no tienen que ser seguidos) para aceptar la orden. Mas = mas seguro pero mas exigente
 TAG_MIN_PX = 25            # ignora tags mas pequenos que esto (falsos)
-VELOCIDAD_APROXIMACION = 5  # velocidad maxima (%) mientras busca el faro IR de su estacion (tras leer el tag de la meta)
+VELOCIDAD_APROXIMACION = 8  # velocidad maxima (%) mientras busca el faro IR de su estacion (tras leer el tag de la meta). Era 5: con tan poca fuerza los motores casi no mueven al robot y parecia que 'frenaba' al ver el tag. Si aun se queda parado, subelo de 1 en 1 (9, 10...)
+APROX_PULSOS = True    # True = aproximacion a pulsos (avanza y pausa). False = lento continuo como antes
+APROX_AV_PULSO = 20    # fuerza (%) mientras avanza en cada pulso
+APROX_ON_S = 0.20      # segundos avanzando
+APROX_OFF_S = 0.30     # segundos parado escuchando el faro. Mas pausa = mas lento
+APROX_AL_PERDER_TAG = True   # True = la aproximacion lenta empieza al DEJAR de ver el tag. False = apenas lo reconoce (como antes)
+APROX_PERDIDO_S = 1.5        # segundos sin ver el tag para darlo por pasado
 ACEPTAR_NUEVAS_ORDENES = False  # False = con una orden activa, ignora las demas ordenes hasta llegar
 META_VENTANA = 10          # para reconocer la meta se miran los ultimos N frames (el tag parpadea con el robot en movimiento)
 META_MIN_VISTAS = 2        # basta verla en este numero de esos frames (no tienen que ser seguidos) para reconocerla
@@ -251,7 +258,7 @@ TAG13_PERDIDA_RATIO = 0.5  # si el tag 13 desaparece (sale de la imagen) habiend
 # frena un instante -> gira 90 grados a la izquierda sobre su eje -> sigue el carril nuevo.
 # El tag 6 solo lo hace si la orden es ir a descarga 3 o 4 (TAG13_IZQUIERDA_ESTACIONES). El 7 siempre.
 TAG_GIRO_PX = {6: 25, 7: 60}            # tamano (px) del tag al que EMPIEZA a contar el avance. Si el tag desaparece antes (sale de la imagen) habiendo llegado a la mitad de este tamano, cuenta igual  <-- CALIBRAR
-TAG_AVANCE_S = {6: 8.0, 7: 8.0}       # segundos de avance antes del giro
+TAG_AVANCE_S = {6: 7.5, 7: 8.0}       # segundos de avance antes del giro
 TAG_AVANCE_VEL = 35                     # velocidad (%) durante ese avance
 TAG_AVANCE_SEGUIR_CARRIL = (6,)         # tags que corrigen con el carril durante el avance
 TAG_PAUSA_S = 0.3                       # frena este tiempo entre el avance y el giro (que se asiente antes de girar)
@@ -320,7 +327,7 @@ PUERTO_WEB = 8000            # la pagina de Nika se abre en  http://IP_DE_LA_RAS
 # Rangos de color en HSV (H, S, V). El rojo da la vuelta en H, por eso tiene dos rangos.
 ROJO_1 = (np.array([0, 135, 90]), np.array([8, 255, 255]))      # antes [0,120,70]-[10,...]. Mas saturacion/brillo minimos y menos H = no toma cafe ni piel
 ROJO_2 = (np.array([172, 150, 90]), np.array([180, 255, 255]))
-AZUL_CLARO = (np.array([90, 90, 75]), np.array([115, 255, 255]))   # azul claro fuerte (H de 90 a 115)
+AZUL_CLARO = (np.array([90, 90, 75]), np.array([115, 255, 255]))   # azul claro fuerte (H de 90 a 115)  # azul claro fuerte (H de 90 a 115)  # azul claro fuerte (H de 90 a 115)
 
 KERNEL = np.ones((5, 5), np.uint8)       # "pincel" 5x5 para limpiar ruido en las mascaras
 FUENTE = cv2.FONT_HERSHEY_SIMPLEX        # letra para escribir textos sobre el video

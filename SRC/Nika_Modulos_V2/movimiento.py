@@ -15,9 +15,14 @@ from config import (VELOCIDAD_AUTO, VELOCIDAD_CURVA_MIN, K_CURVA, GANANCIA_LATER
                     MODO_RECTA_RAPIDO, GANANCIA_GIRO_RECTA_RAPIDA, ZONA_MUERTA_RUMBO_RECTA_RAPIDA_PX,
                     GIRO_CON_RUMBO_CERCANO, ABRIR_CURVA_SALIDA_SUAVE, GIRO_MEZCLA_LEJOS, GIRO_MIN_SOLO_AL_SALIR)
 from config import CURVA_ESPERA_GIRO_S, CURVA_RAMPA_GIRO_S, CURVA_SALIDA_S, CURVA_GIRO_SALIDA
+import config as _cfg
 from memoria import mem
 import comunicacion
 import registro
+
+
+# Sesgo lateral: corre el objetivo hacia la linea AZUL (izquierda), lejos de la roja. Se ajusta en config.py (SESGO_LATERAL_PX).
+SESGO_LATERAL_PX = getattr(_cfg, "SESGO_LATERAL_PX", 12)
 
 
 def limitar(valor, maximo):
@@ -142,6 +147,7 @@ def calcular_mando(info):
             fuerza *= max(0.0, 1.0 - mem.recta_frames / float(CURVA_FRAMES_SALIR))
         abrir = ABRIR_CURVA_DER_PX if mem.curva_dir > 0 else ABRIR_CURVA_IZQ_PX
         error = error - mem.curva_dir * abrir * fuerza * entrada + CURVA_SESGO_ROJA_PX * fuerza
+    error = error - SESGO_LATERAL_PX          # sesgo: mas lejos de la roja (positivo = hacia la azul)
     lat = 0.0 if abs(error) < zm_lat else error * gan_lat
     # En RECTA (sin curva) se usa el giro suave de siempre; asi no zigzaguea y centra bien. En cuanto la
     # curva es seria (rumbo >= CURVA_ENTRAR_PX) o ya esta en modo curva, se usa el giro fuerte de curvas.

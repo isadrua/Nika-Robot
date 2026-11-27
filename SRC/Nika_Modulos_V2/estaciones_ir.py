@@ -30,7 +30,9 @@ PAUSA_INICIAL_S = 0.0
 MIN_PULSO_S = 0.050
 MAX_PULSO_S = 0.500
 SILENCIO_RAFAGA_S = 0.700
-FARO_S = 0.250     # luz continua minima para dar por visto el faro (mayor que un pulso de 0.2 s y menor que 0.5 s). Menos = frena antes
+FARO_S = 0.300     # luz continua minima para dar por visto el faro (igual que TIEMPO_FARO_MS = 300 del codigo de la ESP32; mayor que un pulso de 0.2 s y menor que 0.5 s). Menos = frena antes
+FARO_HUECO_S = 0.040      # un parpadeo de oscuridad mas corto que esto NO reinicia la cuenta (el receptor digital a veces parpadea con luz ambiente)
+FARO_RETENCION_S = 0.400  # el faro se da por visto hasta este tiempo despues de la ultima vez que se vio (el ciclo de la camara es mas lento que este hilo)
 
 
 @dataclass
@@ -88,7 +90,13 @@ class EnlaceEstaciones:
         self._salir = Event()
         self._cola = Queue()
         self._ultima_luz = None
+        self._ultimo_activo = 0.0
+        self._faro_t = -1e9
         self._faro = False
+        self._luz = False          # el receptor ve luz IR en este instante (para mostrarlo en la web)
+        self._tx = False           # el emisor esta encendido en este instante
+        self._racha_s = 0.0        # cuanto lleva viendo luz SIN parar (necesita FARO_S para ser faro)
+        self._ultima_racha = 0.0   # duracion de la ultima racha de luz que ya termino
         self.error = None
 
     def __enter__(self):
@@ -118,7 +126,19 @@ class EnlaceEstaciones:
         self._lineas.release()
 
     def faro(self):
-        return self._faro
+        return self._faro or (monotonic() - self._faro_t) <= FARO_RETENCION_S
+
+    def luz(self):
+        return self._luz
+
+    def emisor(self):
+        return self._tx
+
+    def racha(self):
+        return self._racha_s
+
+    def ultima_racha(self):
+        return self._ultima_racha
 
     def iniciar(self, destino, activo):
         intercambio = Intercambio(PULSOS_ESTACION[destino], activo)
@@ -126,6 +146,7 @@ class EnlaceEstaciones:
         return intercambio
 
     def _emitir(self, encendido):
+        self._tx = bool(encendido)
         self._lineas.set_value(TX, self._value.ACTIVE if encendido else self._value.INACTIVE)
 
     def _activo(self, operacion):
@@ -144,15 +165,22 @@ class EnlaceEstaciones:
         # Vaciar la cola evita acumular eventos mientras se sigue el carril.
         if self._lineas.wait_edge_events(0):
             self._lineas.read_edge_events()
-            self._ultima_luz = None
-        if self._lineas.get_value(RX) == self._value.ACTIVE:
-            ahora = monotonic()
+        # Igual que la ESP32: faro = luz continua durante FARO_S. Un hueco de oscuridad menor a FARO_HUECO_S no cuenta.
+        ahora = monotonic()
+        self._luz = self._lineas.get_value(RX) == self._value.ACTIVE
+        if self._luz:
+            self._ultimo_activo = ahora
             if self._ultima_luz is None:
                 self._ultima_luz = ahora
-            self._faro = ahora - self._ultima_luz >= FARO_S
-        else:
+        elif self._ultima_luz is not None and ahora - self._ultimo_activo > FARO_HUECO_S:
+            self._ultima_racha = self._ultimo_activo - self._ultima_luz
+            if self._ultima_racha >= 0.1:
+                print("Receptor IR: vio luz %.2f s seguidos (faro = %.2f s o mas)" % (self._ultima_racha, FARO_S), flush=True)
             self._ultima_luz = None
-            self._faro = False
+        self._racha_s = (ahora - self._ultima_luz) if self._ultima_luz is not None else 0.0
+        self._faro = self._ultima_luz is not None and ahora - self._ultima_luz >= FARO_S
+        if self._faro:
+            self._faro_t = ahora
 
     def _bucle(self):
         operacion = None
@@ -165,6 +193,7 @@ class EnlaceEstaciones:
                     continue
                 self._ultima_luz = None
                 self._faro = False
+                self._faro_t = -1e9
                 self._intercambiar(operacion)
                 operacion = None
         except Exception as error:
@@ -265,6 +294,7 @@ class EnlaceEstaciones:
                     if avanzar(instante):
                         return
                     hay_luz = evento.event_type == self._subida
+                    self._luz = hay_luz
                     if operacion.fase == "ESPERA_OSCURIDAD":
                         oscuro_desde = None if hay_luz else instante
                     else:
@@ -285,6 +315,18 @@ class EnlaceNulo:
 
     def faro(self):
         return False
+
+    def luz(self):
+        return False
+
+    def emisor(self):
+        return False
+
+    def racha(self):
+        return 0.0
+
+    def ultima_racha(self):
+        return 0.0
 
     def iniciar(self, destino, activo):
         raise RuntimeError("IR desactivado (IR_ACTIVO = False)")

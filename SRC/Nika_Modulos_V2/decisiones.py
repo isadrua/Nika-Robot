@@ -35,6 +35,12 @@ from config import (TAGS, ORDEN_A_ESTACION, ACEPTAR_NUEVAS_ORDENES, FRAMES_CONFI
                     ESTACIONES_CARGA, CARGA_ESPERA_DESCARGADO_S,
                     TAG_AVANCE_TRAS_PERDERLO, TAG_PERDIDO_S)
 from config import RECTA_AVANCE_CAUTELA, RECTA_RAMPA_INICIAL_S
+from config import APROX_PULSOS, APROX_AV_PULSO, APROX_ON_S, APROX_OFF_S
+import config as _cfg
+SESGO_LATERAL_PX = getattr(_cfg, "SESGO_LATERAL_PX", 12)   # igual que en movimiento.py
+APROX_AL_PERDER_TAG = getattr(_cfg, "APROX_AL_PERDER_TAG", True)   # True = la aproximacion lenta empieza al DEJAR de ver el tag
+APROX_PERDIDO_S = getattr(_cfg, "APROX_PERDIDO_S", 0.4)            # segundos sin ver el tag para darlo por pasado
+APROX_PULSOS_EN_CURVA = getattr(_cfg, "APROX_PULSOS_EN_CURVA", True)   # True = los pasitos tambien en curva
 from memoria import mem
 import movimiento
 from sensores import esta_cargado
@@ -85,6 +91,7 @@ def leer_ordenes(confirmados):
                 mem.meta = nueva
                 mem.ultimo_tam_meta = 0.0
                 mem.aprox_hasta = 0.0
+                mem.meta_armada = False
                 mem.hist_meta = []
                 mem.ultima_accion = "orden: " + TAGS[id_tag][0]
                 print("Orden recibida:", TAGS[id_tag][0])
@@ -286,6 +293,7 @@ def _seguir_navegando(ahora, omitir):
     mem.estacion_cercana = None
     mem.intercambio_ir = None
     mem.aprox_hasta = 0.0
+    mem.meta_armada = False
     mem.lat_f = mem.giro_f = 0.0
     mem.perdido_frames = 0
     mem.av_f = float(VELOCIDAD_APROXIMACION)
@@ -316,16 +324,31 @@ def revisar_estaciones(info, confirmados, ahora, ir):
     instante = time.monotonic()
     if mem.aprox_hasta and instante >= mem.aprox_hasta:
         mem.aprox_hasta = 0.0
+        mem.meta_armada = False              # no encontro el faro: se rearma al volver a ver el tag
         print("Faro no detectado en la ventana de aproximacion")
-    if tam is not None and (reconocida or mem.aprox_hasta):
-        if not mem.aprox_hasta:
-            print("QR de destino reconocido: buscando faro IR")
-        mem.aprox_hasta = instante + APROX_MEMORIA_S
-    if mem.aprox_hasta and ir.faro():
+    if tam is not None and reconocida and not mem.aprox_hasta and not mem.meta_armada:
+        mem.meta_armada = True
+        print("QR de destino reconocido: la aproximacion lenta empieza al dejar de verlo")
+    if tam is not None:
+        mem.meta_visto_t = instante
+        if mem.aprox_hasta:                  # ya aproximando y lo vuelve a ver: sigue la ventana
+            mem.aprox_hasta = instante + APROX_MEMORIA_S
+    if mem.meta_armada and not mem.aprox_hasta:
+        # La aproximacion lenta empieza cuando DEJA de ver el tag (o apenas lo reconoce, si APROX_AL_PERDER_TAG = False)
+        if not APROX_AL_PERDER_TAG or (tam is None and instante - mem.meta_visto_t >= APROX_PERDIDO_S):
+            mem.aprox_hasta = instante + APROX_MEMORIA_S
+            mem.meta_armada = False
+            print("Tag dejado atras: aproximacion lenta, busco el faro")
+    # El UNICO motivo para frenar en la estacion es el faro que ve el RECEPTOR IR (GPIO 23). El tag solo avisa
+    # de que hay que ir despacio escuchando; nunca frena por si solo. Con el tag ya visto (armada) tambien frena si aparece el faro.
+    faro = bool((mem.aprox_hasta or mem.meta_armada) and ir.faro())
+    mem.faro_visto = faro
+    if faro:
         if not movimiento.frenar():
             mem.estado = "DETENIDO: no pude frenar para la estacion"
             return True
         mem.aprox_hasta = 0.0
+        mem.meta_armada = False
         mem.estacion_cercana = mem.meta
         mem.intercambio_ir = None
         mem.estado = "ESTACION_IR"
@@ -454,6 +477,9 @@ def _reanudar_tras_perdida_esp32():
 
 def decidir(info, confirmados, ir):
     """Se llama una vez por frame. Mira el estado actual y decide que hacer."""
+    # Estado del enlace IR para mostrarlo en la web (se copia en cada ciclo, en cualquier estado)
+    mem.ir_rx, mem.ir_tx = ir.luz(), ir.emisor()
+    mem.ir_racha, mem.ir_ultima = ir.racha(), ir.ultima_racha()
     # En manual manda la persona. Parado (DETENIDO / OBSTACULO) se repite el freno: si el primero se perdio, no sigue rodando.
     if mem.estado == "MANUAL":
         return
@@ -585,9 +611,12 @@ def decidir(info, confirmados, ir):
                 k = min(1.0, max(0, av - 5) / max(1, abs(lat) + abs(giro)))
                 lat, giro = round(lat * k), round(giro * k)
             lim = None                              # tope de velocidad (None = sin tope)
+            # Aproximacion a PULSOS (recta y, si APROX_PULSOS_EN_CURVA, tambien curva): avanza a APROX_AV_PULSO (con fuerza suficiente para que las ruedas
+            # respondan y pueda corregir) APROX_ON_S segundos y para APROX_OFF_S. La velocidad media baja mucho, sin perder control.
+            pulsos = aproximando and APROX_PULSOS and (APROX_PULSOS_EN_CURVA or not en_curva)
+            mem.aprox_modo = ("pulsos" if pulsos else ("continuo, en curva" if en_curva else "continuo")) if aproximando else ""
             if aproximando:
-                # En curva, usar el tope de aproximacion de la calibracion anterior.
-                lim = 8 if en_curva else VELOCIDAD_APROXIMACION
+                lim = APROX_AV_PULSO if pulsos else VELOCIDAD_APROXIMACION
             if mem.armado_tam:                      # ya vio un tag de giro (6 o 7): se acerca despacio
                 lim = VELOCIDAD_APROX_TAG if lim is None else min(lim, VELOCIDAD_APROX_TAG)
             if lim is not None and av > lim:
@@ -597,16 +626,22 @@ def decidir(info, confirmados, ir):
                 giro = int(giro * k)
             if aproximando and not en_curva:
                 # Dejar de corregir al volver al centro; exigir mas error para arrancar de nuevo.
-                error_cerca = info.get("error_recta", info["error"])
+                error_cerca = info.get("error_recta", info["error"]) - SESGO_LATERAL_PX   # con el mismo sesgo que el resto
                 lateral_previo = mem.ultimo_cmd[1]
                 umbral = 10 if lateral_previo * lat > 0 else 20
                 if abs(error_cerca) < umbral or not info.get("referencia_cercana", True):
                     lat = 0
                 else:
-                    lat = movimiento.limitar(round(lat * 0.5), min(1, abs(av) // 4))
+                    tope_lat = max(1, abs(av) // 4) if pulsos else min(1, abs(av) // 4)
+                    lat = movimiento.limitar(round(lat * 0.5), tope_lat)
                 giro = movimiento.limitar(giro, max(1, abs(av) // 3))
                 if av > 0:
-                    av = max(av, 5 + abs(lat) + abs(giro))
+                    av = max(av, VELOCIDAD_APROXIMACION, 5 + abs(lat) + abs(giro))
+            en_pulso = True
+            if pulsos:
+                en_pulso = (ahora % (APROX_ON_S + APROX_OFF_S)) < APROX_ON_S
+                if not en_pulso:
+                    av = lat = giro = 0               # pausa: parado, escuchando el faro (el latido se sigue mandando)
             movimiento.enviar_continuo(av, lat, giro, ahora)
             if abs(info["rumbo"]) >= 15:
                 mem.ultima_curva = 1 if info["rumbo"] > 0 else -1
@@ -618,6 +653,8 @@ def decidir(info, confirmados, ir):
                 mem.ultima_accion = "me desplazo a la izquierda"
             else:
                 mem.ultima_accion = "recto"
+            if pulsos:
+                mem.ultima_accion = ("aproximo: avanzo" if en_pulso else "aproximo: pauso") + " y escucho el faro"
             if info["lineas"] != "ambas":
                 mem.ultima_accion += " (" + info["lineas"] + ")"
             if mem.modo_curva:
