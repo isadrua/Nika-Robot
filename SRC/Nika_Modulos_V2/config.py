@@ -16,21 +16,21 @@ DEPURAR = False            # True = muestra solo los pixeles rojos y azules
 AREA_MINIMA = 300          # ignora manchas de color mas pequenas que esto
 FILTRAR_BLOQUES = False     # True = ignora lo que sea un BLOQUE grueso de color (robot azul, cajas, etc.). Las lineas de la pista son delgadas
 GROSOR_MAX_PX = 40         # ancho maximo (px) que puede tener una linea de la pista. Mas grueso que esto = no es linea, se ignora
-AREA_MIN_ANALISIS = 60   # borra manchas rojas/azules mas pequenas que esto (px) antes de analizar el carril. 0 = no borrar
-LARGO_MIN_PX = 25         # una linea de la pista es LARGA: manchas rojas/azules con menos de este largo (px) se ignoran. 0 = no revisar
+AREA_MIN_ANALISIS = 45   # borra manchas rojas/azules mas pequenas que esto (px) antes de analizar el carril. 0 = no borrar
+LARGO_MIN_PX = 18         # una linea de la pista es LARGA: manchas rojas/azules con menos de este largo (px) se ignoran. 0 = no revisar
 FILTRAR_FUERA_DE_PISTA = True   # True = el azul solo se acepta cerca de donde estaba la linea azul, y el rojo cerca de donde estaba la roja (frame anterior)
-COMPUERTA_MARGEN_REL = 0.25    # cuanto se deja pasar a cada lado de CADA linea, como fraccion del ancho del carril (menos = mas estricto). Era 0.20: con pocos FPS o al corregir, la pista se mueve mas que eso entre frames y la compuerta la borraba
+COMPUERTA_MARGEN_REL = 0.32    # cuanto se deja pasar a cada lado de CADA linea, como fraccion del ancho del carril (menos = mas estricto). Era 0.20: con pocos FPS o al corregir, la pista se mueve mas que eso entre frames y la compuerta la borraba
 COMPUERTA_MARGEN_MIN_PX = 20   # margen minimo (px) a cada lado de cada linea
 COMPUERTA_MARGEN_CURVA = 1.6   # en modo curva el margen se multiplica por esto (la pista se mueve mas entre frames y la franja esperada no sigue la curva)
-COMPUERTA_DENTRO_MIN = 0.55    # una mancha solo se acepta si al menos esta fraccion de ella cae dentro de la franja de su linea (si solo asoma un poco, es un objeto pegado y se borra completa)
+COMPUERTA_DENTRO_MIN = 0.40    # una mancha solo se acepta si al menos esta fraccion de ella cae dentro de la franja de su linea (si solo asoma un poco, es un objeto pegado y se borra completa)
 RESCATE_SIN_COMPUERTA = True   # True = si con la compuerta no se ve el carril, se reintenta EN EL MISMO FRAME sin compuerta (en vez de quedar ciego varios frames)
 SEMI_RECHAZOS_REAPRENDER = 12  # si la separacion roja-azul medida es 'rara' tantos frames seguidos en una franja, se olvida la aprendida y se reaprende (evita quedar atrapado con un valor malo)
-SEPARACION_TOL = 0.5     # si la distancia azul-roja difiere de la aprendida en mas de esta fraccion, una de las dos NO es de la pista y esa franja se salta. 0 = no revisar
+SEPARACION_TOL = 0.60     # si la distancia azul-roja difiere de la aprendida en mas de esta fraccion, una de las dos NO es de la pista y esa franja se salta. 0 = no revisar
 COMPUERTA_FRAMES_PERDIDO = 2   # si pierde el carril tantos frames seguidos, olvida la zona y vuelve a buscar en toda la imagen. DEBE ser MENOR que FRAMES_PERDIDO: si no, Nika se rinde (BUSCANDO) en el mismo frame en que la compuerta se abre
 FRANJAS = 10               # franjas horizontales para medir el carril
 ZONA_INICIO = 0.30         # ignora el 30% de arriba de la imagen
 ROJA_A_LA_DERECHA = True   # True = la roja de MI carril esta a la derecha de la azul (la roja del otro carril se ignora)
-ROJA_MARGEN_IZQ_PX = 60    # sin ver la azul, solo cuenta la roja que esta a la derecha de (centro de la imagen - esto)
+ROJA_MARGEN_IZQ_PX = 110    # sin ver la azul, solo cuenta la roja que esta a la derecha de (centro de la imagen - esto)
 
 # --- Mejoras para NO PERDER la pista (nuevas) ---
 # 1) Color con "histeresis": un pixel muy rojo/azul (rango normal, de abajo) SIEMPRE cuenta. Ademas, los pixeles
@@ -39,7 +39,7 @@ ROJA_MARGEN_IZQ_PX = 60    # sin ver la azul, solo cuenta la roja que esta a la 
 USAR_HISTERESIS_COLOR = True   # False = como antes (solo el rango normal)
 ROJO_DEBIL_1 = (np.array([0, 100, 60]), np.array([10, 255, 255]))
 ROJO_DEBIL_2 = (np.array([170, 110, 60]), np.array([180, 255, 255]))
-AZUL_DEBIL = (np.array([88, 65, 50]), np.array([117, 255, 255]))
+AZUL_DEBIL = (np.array([88, 85, 70]), np.array([117, 255, 255]))
 # 2) Limpieza de la mascara mas fina: antes el "pincel" de 5x5 borraba las lineas lejanas (delgadas). Ahora se limpia
 #    con uno de 3x3 y se cierran los huecos a lo largo de la linea con uno vertical.
 KERNEL_FINO = np.ones((3, 3), np.uint8)
@@ -148,10 +148,10 @@ FILTRO_AGENTES = True      # False = como la version antigua (promedia TODO lo r
 FILTRO_FALLBACK = True     # True = si con el filtro no hay carril, reintenta sin el en el mismo frame
 CLUSTER_GAP_PX = 4         # columnas vacias que separan dos grupos de color distintos
 ANCHO_LINEA_TOL = 1.7      # un grupo mas ancho que esto x el ancho aprendido de la linea = linea + objeto pegado (se usa solo el borde de la linea)
-SEP_PAR_TOL = 0.4          # el par azul-roja debe tener la separacion aprendida (+-esta fraccion); si no, no son las dos lineas
-SEP_PAR_TOL_PEGADO = 0.12  # igual, pero cuando uno de los dos grupos es anormalmente ancho (objeto pegado o suelto): mucho mas estricto
-SALTO_MAX_PX = 70          # con una sola linea visible, se queda con el grupo mas cercano al frame anterior (max. este salto)
-PRIOR_FRAMES_MAX = 8       # frames sin carril antes de olvidar donde estaban las lineas
+SEP_PAR_TOL = 0.55          # el par azul-roja debe tener la separacion aprendida (+-esta fraccion); si no, no son las dos lineas
+SEP_PAR_TOL_PEGADO = 0.25  # igual, pero cuando uno de los dos grupos es anormalmente ancho (objeto pegado o suelto): mucho mas estricto
+SALTO_MAX_PX = 100          # con una sola linea visible, se queda con el grupo mas cercano al frame anterior (max. este salto)
+PRIOR_FRAMES_MAX = 3       # frames sin carril antes de olvidar donde estaban las lineas
 
 # --- Suelo: re-aprendizaje automatico (evita tener que pulsar 'Calibrar suelo' a mano) ---
 # Mientras navega y el camino esta claramente libre, el color de referencia del suelo se va
@@ -186,7 +186,7 @@ CENTRO_A_FRENTE_CM = 12    # distancia del centro fisico del robot a su frente (
 ANCHO_CARRIL_CM = 33       # distancia entre la linea roja y la azul = ancho de tu carril (cm)  <-- MEDIR
 FRANJAS_AJUSTE = 4         # cuantas franjas cercanas usa para proyectar el carril hacia el centro del robot
 ANCHO_MIN_PX = 40          # separacion minima entre roja y azul para creer que son las dos lineas
-MIN_PX_UNA_LINEA = 80      # pixeles minimos para seguir el carril con UNA sola linea
+MIN_PX_UNA_LINEA = 60      # pixeles minimos para seguir el carril con UNA sola linea
 
 # --- Navegacion automatica CONTINUA (porcentajes de la velocidad calibrada) ---
 VELOCIDAD_AUTO = 70        # velocidad de avance en recta (0-100)
@@ -260,7 +260,7 @@ TAG13_PERDIDA_RATIO = 0.5  # si el tag 13 desaparece (sale de la imagen) habiend
 # frena un instante -> gira 90 grados a la izquierda sobre su eje -> sigue el carril nuevo.
 # El tag 6 solo lo hace si la orden es ir a descarga 3 o 4 (TAG13_IZQUIERDA_ESTACIONES). El 7 siempre.
 TAG_GIRO_PX = {6: 25, 7: 60}            # tamano (px) del tag al que EMPIEZA a contar el avance. Si el tag desaparece antes (sale de la imagen) habiendo llegado a la mitad de este tamano, cuenta igual  <-- CALIBRAR
-TAG_AVANCE_S = {6: 7.5, 7: 8.0}       # segundos de avance antes del giro
+TAG_AVANCE_S = {6: 2.0, 7: 8.0}       # segundos de avance antes del giro
 TAG_AVANCE_VEL = 35                     # velocidad (%) durante ese avance
 TAG_AVANCE_SEGUIR_CARRIL = (6,)         # tags que corrigen con el carril durante el avance
 TAG_PAUSA_S = 0.3                       # frena este tiempo entre el avance y el giro (que se asiente antes de girar)

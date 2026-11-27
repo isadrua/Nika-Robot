@@ -27,6 +27,26 @@ SOLO_CURVAS_IZQUIERDA = getattr(_cfg, "SOLO_CURVAS_IZQUIERDA", True)   # la pist
 ERROR_MAX_PX = getattr(_cfg, "ERROR_MAX_PX", 120)                       # tope del desvio (en el registro llegaba a -528 px)
 
 
+# Refuerzo solo para curvas confirmadas, sin adelantar su entrada.
+REFUERZO_GIRO_CURVA = getattr(_cfg, "REFUERZO_GIRO_CURVA", 1.25)
+MIN_GIRO_CURVA_ACTIVA = getattr(_cfg, "MIN_GIRO_CURVA_ACTIVA", 22)
+
+
+def sentido_recuperacion():
+    """En esta pista nunca invertir la busqueda hacia la derecha."""
+    if SOLO_CURVAS_IZQUIERDA:
+        return -1
+    if mem.modo_curva:
+        return mem.curva_dir
+    return mem.ultima_curva or -1
+
+
+def recuperar_curva(ahora):
+    """Sin imagen no avanzar a ciegas: girar en el sitio hacia el interior."""
+    fuerza = min(35, max(25, abs(mem.ultimo_cmd[2])))
+    enviar_continuo(0, 0, sentido_recuperacion() * fuerza, ahora)
+
+
 def limitar(valor, maximo):
     """Recorta valor para que quede entre -maximo y +maximo."""
     return max(-maximo, min(maximo, valor))
@@ -58,37 +78,48 @@ def enviar_continuo(av, lat, giro, ahora):
 
 
 # ---------- Curvas ----------
+def siguiendo_carril():
+    """El avance del tag 6 usa exactamente el controlador de navegacion."""
+    return mem.estado == "NAVEGANDO" or (
+        mem.estado.startswith("MANIOBRA") and mem.fase_tag == "AVANCE"
+        and mem.tag_giro_activo == 6)
+
+
 def actualizar_modo_curva(info):
-    """Confirma la curva con el tramo cercano y rearma la espera para cada entrada."""
-    if mem.estado != "NAVEGANDO" or not info["carril"]:
+    """Histeresis: una perdida breve o una recta fugaz no reinician el giro."""
+    if not siguiendo_carril():
         mem.inicio_curva_s = mem.salida_curva_s = None
         mem.curva_frames = mem.recta_frames = 0
-        if mem.estado not in ("NAVEGANDO", "OBSTACULO"):
+        if mem.estado != "OBSTACULO":
             mem.modo_curva = False
+        return
+    if not info["carril"] or not info.get("referencia_cercana", True):
+        mem.salida_curva_s = None
+        mem.recta_frames = 0
+        if not mem.modo_curva:
+            mem.curva_frames = 0
+            mem.inicio_curva_s = None
         return
     cerca = info.get("rumbo_cerca", info["rumbo"])
     sentido = 1 if cerca > 0 else -1
     ahora = time.monotonic()
-    fuerte = abs(cerca) >= CURVA_ENTRAR_PX and (cerca < 0 or not SOLO_CURVAS_IZQUIERDA)   # rumbo > 0 (derecha) = ruido
+    fuerte = abs(cerca) >= CURVA_ENTRAR_PX and (cerca < 0 or not SOLO_CURVAS_IZQUIERDA)
     if mem.modo_curva:
-        recta_confirmada = mem.salida_curva_s is not None and ahora - mem.salida_curva_s >= 0.18
-        siguiente = fuerte and (sentido != mem.curva_dir or recta_confirmada)
-        if mem.inicio_curva_s is None or siguiente:
-            mem.modo_curva = False
-        elif cerca * mem.curva_dir >= CURVA_SALIR_PX:
+        if mem.inicio_curva_s is None:
+            # Al reanudar tras una parada no repetir la espera de entrada.
+            mem.inicio_curva_s = ahora - CURVA_ESPERA_GIRO_S - CURVA_RAMPA_GIRO_S
+        if abs(cerca) >= CURVA_SALIR_PX or abs(info["rumbo"]) >= CURVA_ENTRAR_PX:
             mem.recta_frames = 0
             mem.salida_curva_s = None
             return
-        else:
-            mem.recta_frames += 1
-            if mem.salida_curva_s is None:
-                mem.salida_curva_s = ahora
-            if ahora - mem.salida_curva_s < CURVA_SALIDA_S:
-                return
-            mem.modo_curva = False
+        mem.recta_frames += 1
+        if mem.salida_curva_s is None:
+            mem.salida_curva_s = ahora
+        if ahora - mem.salida_curva_s < CURVA_SALIDA_S or mem.recta_frames < 3:
+            return
+        mem.modo_curva = False
         mem.curva_frames = 0
         mem.inicio_curva_s = mem.salida_curva_s = None
-
     if not fuerte:
         mem.curva_frames = 0
         mem.inicio_curva_s = None
@@ -112,7 +143,7 @@ def calcular_mando(info):
     avanza (cada inversion es un pico de corriente)."""
     # CURVA: se mide y se mueve como siempre (error con 3 franjas, rumbo con todas). RECTA: valores mas rapidos
     # y mirando casi solo lo cercano. "Curva" = modo curva o rumbo grande (el rumbo de siempre decide).
-    navegando = mem.estado == "NAVEGANDO"
+    navegando = siguiendo_carril()
     zona_curva = mem.modo_curva or abs(info["rumbo"]) >= CURVA_ENTRAR_PX
     if navegando:
         zona_curva = mem.modo_curva or mem.curva_frames > 0
@@ -128,10 +159,12 @@ def calcular_mando(info):
     if GIRO_CON_RUMBO_CERCANO and "rumbo_cerca" in info and (zona_curva or not MODO_RECTA_RAPIDO):
         cerca = info["rumbo_cerca"]
         rumbo_ef = cerca + GIRO_MEZCLA_LEJOS * (rumbo - cerca)
-    curva_pista = zona_curva and mem.estado == "NAVEGANDO"
+    curva_pista = zona_curva and navegando
     entrada = 1.0
     if curva_pista:
         ahora = time.monotonic()
+        if mem.inicio_curva_s is None:
+            mem.inicio_curva_s = ahora - CURVA_ESPERA_GIRO_S - CURVA_RAMPA_GIRO_S
         transcurrido = ahora - mem.inicio_curva_s - CURVA_ESPERA_GIRO_S
         entrada = min(1.0, max(0.0, transcurrido / CURVA_RAMPA_GIRO_S))
         # Dos franjas cercanas para centrar el chasis aun mientras espera para girar.
@@ -178,23 +211,41 @@ def calcular_mando(info):
             refuerzo = min(5.0, -desvio_cerca * 0.4)
             lat -= refuerzo * fuerza_salida * entrada
 
+    if curva_pista and mem.modo_curva and mem.salida_curva_s is None:
+        # Una lectura contraria no debe ni invertir ni anular una curva confirmada.
+        # La rampa existente se aplica mas abajo: no adelantamos el inicio.
+        sentido = -1 if SOLO_CURVAS_IZQUIERDA else mem.curva_dir
+        giro = sentido * max(MIN_GIRO_CURVA_ACTIVA,
+                             giro * sentido * REFUERZO_GIRO_CURVA)
     lat = limitar(lat, lat_max)
     giro = limitar(giro, GIRO_MAX)
     av = max(VELOCIDAD_CURVA_MIN, VELOCIDAD_AUTO - K_CURVA * abs(rumbo))
-    if mem.modo_curva:
+    if curva_pista or mem.modo_curva:
         av = min(av, VELOCIDAD_MAX_CURVA)
     suav_lat = SUAVIZADO_RECTA if curva_pista else suav
     mem.lat_f = (1 - suav_lat) * mem.lat_f + suav_lat * lat
     mem.giro_f = (1 - suav) * mem.giro_f + suav * giro * entrada
     if entrada == 0.0:
         mem.giro_f = 0.0
+    elif curva_pista and mem.modo_curva:
+        sentido = -1 if SOLO_CURVAS_IZQUIERDA else mem.curva_dir
+        mem.giro_f = sentido * max(0.0, sentido * mem.giro_f)
     mem.av_f = (1 - suav) * mem.av_f + suav * av
     tope = max(0, mem.av_f - 5)
     suma = abs(mem.lat_f) + abs(mem.giro_f)
     if suma > tope and suma > 0:
-        k = tope / suma
-        mem.lat_f *= k
-        mem.giro_f *= k
+        if curva_pista and mem.modo_curva and entrada > 0:
+            # Priorizar el giro sin exceder el mismo limite de las ruedas.
+            # El lateral conserva el margen restante (al menos 15% si lo pide).
+            giro_reservado = min(abs(mem.giro_f), 0.85 * tope)
+            lat_abs = min(abs(mem.lat_f), tope - giro_reservado)
+            giro_abs = min(abs(mem.giro_f), tope - lat_abs)
+            mem.lat_f = lat_abs if mem.lat_f >= 0 else -lat_abs
+            mem.giro_f = giro_abs if mem.giro_f >= 0 else -giro_abs
+        else:
+            k = tope / suma
+            mem.lat_f *= k
+            mem.giro_f *= k
     salida = int(round(mem.av_f)), int(round(mem.lat_f)), int(round(mem.giro_f))
     registro.anotar(round(registro.desde_inicio(), 2), mem.estado.split(":")[0], int(mem.modo_curva), mem.curva_dir,
                     mem.recta_frames, round(info["rumbo"], 1), round(info.get("rumbo_cerca", info["rumbo"]), 1),

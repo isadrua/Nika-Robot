@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from queue import Empty, Queue
-from threading import Event, Thread
+from threading import Event, Thread, Lock
 from time import monotonic
 
 import comunicacion
@@ -33,10 +33,9 @@ PAUSA_INICIAL_S = 0.0
 MIN_PULSO_S = 0.050
 MAX_PULSO_S = 0.500
 SILENCIO_RAFAGA_S = 0.700
-FARO_S = 0.030     # luz continua minima para dar por visto el faro (igual que TIEMPO_FARO_MS = 300 del codigo de la ESP32; mayor que un pulso de 0.2 s y menor que 0.5 s). Menos = frena antes
+FARO_S = 0.300  # 300 ms continuos: distingue el faro de pulsos nominales de 200 ms
 FARO_FRENO_DIRECTO = True  # v10.4: el PROPIO hilo IR manda el freno a la ESP32 en el instante en que ve el faro (sin esperar al siguiente frame de la camara)
 POLL_S = 0.003            # v10.4: cada cuanto mira el receptor este hilo (era 0.010)
-FARO_HUECO_S = 0.040      # un parpadeo de oscuridad mas corto que esto NO reinicia la cuenta (el receptor digital a veces parpadea con luz ambiente)
 FARO_RETENCION_S = 0.400  # el faro se da por visto hasta este tiempo despues de la ultima vez que se vio (el ciclo de la camara es mas lento que este hilo)
 
 
@@ -102,7 +101,11 @@ class EnlaceEstaciones:
         self._tx = False           # el emisor esta encendido en este instante
         self._racha_s = 0.0        # cuanto lleva viendo luz SIN parar (necesita FARO_S para ser faro)
         self._ultima_racha = 0.0   # duracion de la ultima racha de luz que ya termino
-        self._armado = False       # decisiones.py lo activa solo cuando Nika debe parar si ve el faro
+        self._armado = True        # vigilancia independiente del estado de navegacion
+        self._prioridad_lock = Lock()
+        self._oscuro_desde = None
+        self._ultimo_reintento = 0.0
+        self.destino_faro = (None, False)
         self._disparado = False    # ya se mando el freno directo para este faro
         self.error = None
 
@@ -139,15 +142,32 @@ class EnlaceEstaciones:
         self._armado = bool(valor)
 
     def _frenar_ya(self):
-        """Freno inmediato desde este hilo. Primero se bloquean las ordenes auto de avance (mem.faro_freno) y luego se frena."""
-        try:
-            mem.faro_freno = True
-            for _ in range(2):
-                if comunicacion.parar_esp32():
-                    break
-            print("Faro IR: freno directo", flush=True)
-        except Exception as e:
-            print("Faro IR: no pude frenar directo:", e, flush=True)
+        """Interrupcion logica: enclava el movimiento y envia STOP sin esperar a vision."""
+        destino = mem.meta
+        reconocida = bool(destino is not None and mem.estacion_omitida != destino
+                          and (mem.meta_armada or mem.aprox_hasta))
+        self.destino_faro = (destino, reconocida)
+        self._ultimo_reintento = monotonic()
+        ok = comunicacion.activar_freno_faro()
+        print("Faro IR: STOP prioritario" if ok else "Faro IR: STOP pendiente, reintentando",
+              "| racha=%.3f s | estado=%s | meta=%s" % (self._racha_s, mem.estado, destino), flush=True)
+
+    def liberar_freno(self, solo_oscuro=False):
+        """Salida autorizada por protocolo o reinicio explicito con receptor oscuro."""
+        with self._prioridad_lock:
+            if solo_oscuro and (self._oscuro_desde is None
+                    or monotonic() - self._oscuro_desde < FARO_RETENCION_S
+                    or self._lineas.get_value(RX) == self._value.ACTIVE):
+                return False
+            if not comunicacion.liberar_freno_faro():
+                return False
+            # No volver a disparar por el mismo faro al salir: exigir oscuridad estable.
+            self._disparado = not solo_oscuro
+            self._oscuro_desde = None
+            self._ultima_luz = None
+            self._faro = False
+            self._faro_t = -1e9
+            return True
 
     def luz(self):
         return self._luz
@@ -183,30 +203,45 @@ class EnlaceEstaciones:
         return False
 
     def _vigilar_faro(self):
-        # Vaciar la cola evita acumular eventos mientras se sigue el carril.
-        if self._lineas.wait_edge_events(0):
-            self._lineas.read_edge_events()
-        # Igual que la ESP32: faro = luz continua durante FARO_S. Un hueco de oscuridad menor a FARO_HUECO_S no cuenta.
-        ahora = monotonic()
-        self._luz = self._lineas.get_value(RX) == self._value.ACTIVE
-        if self._luz:
-            self._ultimo_activo = ahora
-            if self._ultima_luz is None:
-                self._ultima_luz = ahora
-        elif self._ultima_luz is not None and ahora - self._ultimo_activo > FARO_HUECO_S:
-            self._ultima_racha = self._ultimo_activo - self._ultima_luz
-            if self._ultima_racha >= 0.1:
-                print("Receptor IR: vio luz %.2f s seguidos (faro = %.2f s o mas)" % (self._ultima_racha, FARO_S), flush=True)
-            self._ultima_luz = None
-        self._racha_s = (ahora - self._ultima_luz) if self._ultima_luz is not None else 0.0
-        self._faro = self._ultima_luz is not None and ahora - self._ultima_luz >= FARO_S
-        if self._faro:
-            self._faro_t = ahora
-        if not self._faro:
-            self._disparado = False
-        elif FARO_FRENO_DIRECTO and self._armado and not self._disparado:
-            self._disparado = True
-            self._frenar_ya()
+        # El bucle principal de IR espera POLL_S aun si hay muchos flancos.
+        # Asi la luz ambiente no convierte el vigilante en un bucle intensivo
+        # que compite con la vision. Se conservan los tiempos del kernel.
+        with self._prioridad_lock:
+            if self._lineas.wait_edge_events(0):
+                for evento in self._lineas.read_edge_events():
+                    instante = evento.timestamp_ns / 1_000_000_000
+                    if evento.event_type == self._subida:
+                        self._ultima_luz = instante
+                        self._oscuro_desde = None
+                    else:
+                        if self._ultima_luz is not None:
+                            self._ultima_racha = max(0.0, instante - self._ultima_luz)
+                        self._ultima_luz = None
+                        self._oscuro_desde = instante
+            ahora = monotonic()
+            self._luz = self._lineas.get_value(RX) == self._value.ACTIVE
+            if self._luz:
+                self._oscuro_desde = None
+                if self._ultima_luz is None:
+                    self._ultima_luz = ahora
+            else:
+                self._ultima_luz = None
+                if self._oscuro_desde is None:
+                    self._oscuro_desde = ahora
+                if ahora - self._oscuro_desde >= FARO_RETENCION_S:
+                    self._disparado = False
+            self._racha_s = ahora - self._ultima_luz if self._ultima_luz is not None else 0.0
+            self._faro = self._luz and self._racha_s >= FARO_S
+            if self._faro:
+                self._faro_t = ahora
+            if (self._faro and self._armado and not self._disparado
+                    and not comunicacion.faro_bloqueado()):
+                self._disparado = True
+                self._frenar_ya()
+            if (comunicacion.freno_faro_pendiente()
+                    and ahora - self._ultimo_reintento >= 0.020):
+                self._ultimo_reintento = ahora
+                comunicacion.parar_esp32()
 
     def _bucle(self):
         operacion = None
@@ -225,6 +260,8 @@ class EnlaceEstaciones:
         except Exception as error:
             self.error = str(error)
             self._faro = False
+            # Fallo del vigilante: no dejar que el robot siga sin proteccion IR.
+            comunicacion.activar_freno_faro()
             if operacion is not None:
                 operacion.detalle = self.error
                 operacion.fase = "ERROR"
@@ -344,6 +381,9 @@ class EnlaceNulo:
 
     def armar(self, valor):
         pass
+
+    def liberar_freno(self, solo_oscuro=False):
+        return False
 
     def luz(self):
         return False
