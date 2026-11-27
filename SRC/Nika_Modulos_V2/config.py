@@ -234,7 +234,7 @@ APROX_AV_PULSO = 20    # fuerza (%) mientras avanza en cada pulso
 APROX_ON_S = 0.20      # segundos avanzando
 APROX_OFF_S = 0.30     # segundos parado escuchando el faro. Mas pausa = mas lento
 APROX_AL_PERDER_TAG = True   # True = la aproximacion lenta empieza al DEJAR de ver el tag. False = apenas lo reconoce (como antes)
-APROX_PERDIDO_S = 1.5        # segundos sin ver el tag para darlo por pasado
+APROX_PERDIDO_S = 5        # segundos sin ver el tag para darlo por pasado
 ACEPTAR_NUEVAS_ORDENES = False  # False = con una orden activa, ignora las demas ordenes hasta llegar
 META_VENTANA = 10          # para reconocer la meta se miran los ultimos N frames (el tag parpadea con el robot en movimiento)
 META_MIN_VISTAS = 2        # basta verla en este numero de esos frames (no tienen que ser seguidos) para reconocerla
