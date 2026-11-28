@@ -28,6 +28,21 @@ SOLO_CURVAS_IZQUIERDA = getattr(_cfg, "SOLO_CURVAS_IZQUIERDA", True)   # la pist
 ERROR_MAX_PX = getattr(_cfg, "ERROR_MAX_PX", 120)                       # tope del desvio (en el registro llegaba a -528 px)
 
 
+def sentido_recuperacion():
+    """En esta pista nunca invertir la busqueda hacia la derecha."""
+    if SOLO_CURVAS_IZQUIERDA:
+        return -1
+    if mem.modo_curva:
+        return mem.curva_dir
+    return mem.ultima_curva or -1
+
+
+def recuperar_curva(ahora):
+    """Sin imagen no avanzar a ciegas: girar en el sitio hacia el interior."""
+    fuerza = min(35, max(25, abs(mem.ultimo_cmd[2])))
+    enviar_continuo(0, 0, sentido_recuperacion() * fuerza, ahora)
+
+
 def limitar(valor, maximo):
     """Recorta valor para que quede entre -maximo y +maximo."""
     return max(-maximo, min(maximo, valor))
@@ -164,12 +179,16 @@ def calcular_mando(info):
         abrir = ABRIR_CURVA_DER_PX if mem.curva_dir > 0 else ABRIR_CURVA_IZQ_PX
         error = error - mem.curva_dir * abrir * fuerza * entrada + CURVA_SESGO_ROJA_PX * fuerza
     error = error - SESGO_LATERAL_PX          # valor negativo empuja hacia el centro/derecha del carril
+    # Un centimetro adicional hacia la izquierda, segun la escala cerca del robot.
+    semianchos = [s for s in mem.semi[-_cfg.PUNTOS_GUIA_RECTA:] if s is not None]
+    if semianchos and _cfg.ANCHO_CARRIL_CM > 0:
+        error -= 2 * sum(semianchos) / len(semianchos) / _cfg.ANCHO_CARRIL_CM
     error = limitar(error, ERROR_MAX_PX)      # un desvio absurdo (linea fuera de la imagen) no debe disparar el lateral
-    lat = 0.0 if abs(error) < zm_lat else error * gan_lat
+    lat = 0.0 if abs(error) < zm_lat else error * gan_lat * 1.20
     # En RECTA (sin curva) se usa el giro suave de siempre; asi no zigzaguea y centra bien. En cuanto la
     # curva es seria (rumbo >= CURVA_ENTRAR_PX) o ya esta en modo curva, se usa el giro fuerte de curvas.
     if zona_curva:
-        gan_giro, zona_muerta = GANANCIA_GIRO, ZONA_MUERTA_RUMBO_PX
+        gan_giro, zona_muerta = GANANCIA_GIRO * 1.15, ZONA_MUERTA_RUMBO_PX
     elif MODO_RECTA_RAPIDO:
         gan_giro, zona_muerta = GANANCIA_GIRO_RECTA_RAPIDA, ZONA_MUERTA_RUMBO_RECTA_RAPIDA_PX
     else:
