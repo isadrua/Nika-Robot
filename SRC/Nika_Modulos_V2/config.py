@@ -231,6 +231,7 @@ ORDEN_VENTANA = 8          # los tags de ORDEN (8 a 13) se miran en los ultimos 
 ORDEN_MIN_VISTAS = 2       # basta ver el tag de orden en este numero de esos frames (no tienen que ser seguidos) para aceptar la orden. Mas = mas seguro pero mas exigente
 TAG_MIN_PX = 25            # ignora tags mas pequenos que esto (falsos)
 ESTACION_PARAR_TRAS_QR_S = 7.3
+ESTACION_CARGA_PARAR_TRAS_QR_S = 5.5
 VELOCIDAD_APROXIMACION = 8  # velocidad maxima (%) mientras busca el faro IR de su estacion (tras leer el tag de la meta). Era 5: con tan poca fuerza los motores casi no mueven al robot y parecia que 'frenaba' al ver el tag. Si aun se queda parado, subelo de 1 en 1 (9, 10...)
 APROX_PULSOS = True    # True = aproximacion a pulsos (avanza y pausa). False = lento continuo como antes
 APROX_AV_PULSO = 20    # fuerza (%) mientras avanza en cada pulso
