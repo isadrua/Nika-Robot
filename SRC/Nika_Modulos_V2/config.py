@@ -137,7 +137,7 @@ IR_ACTIVO = True            # False = SOLO para probar el carril sin la base: nu
 APROX_MEMORIA_S = 22.0       # tras ver por ultima vez el tag de su estacion, sigue lento buscando el faro durante estos segundos (si no lo encuentra, vuelve a la velocidad normal y lo reintenta en la siguiente vuelta)
 IR_OMITIR_OLVIDAR_S = 3.0   # la estacion recien atendida se ignora hasta que se deja de ver este tiempo (evita frenar otra vez con el mismo faro)
 ESTACIONES_CARGA = (0, 1)   # tags de las estaciones de CARGA. El resto (2 a 5) son de descarga
-CARGA_ESPERA_DESCARGADO_S = 2.0  # en una estacion de DESCARGA: segundos extra con el final de carrera en "descargado" antes de arrancar (precaucion)
+CARGA_ESPERA_DESCARGADO_S = 15.0  # en una estacion de DESCARGA: segundos extra con el final de carrera en "descargado" antes de arrancar (precaucion)
 
 # --- Filtro de AGENTES EXTERNOS (medias rojas, zapatos azules... fuera de la pista) ---
 # No borra pixeles: en cada franja separa lo rojo y lo azul en GRUPOS y elige cuales son las lineas
@@ -173,7 +173,7 @@ CURVA_SALIR_PX = 15        # si la curva baja de esto, ya es recta
 CURVA_FRAMES_ENTRAR = 3    # frames seguidos para entrar en modo curva
 CURVA_FRAMES_SALIR = 8     # frames seguidos de recta para salir del modo curva
 ABRIR_CURVA_PX = 35        # (ya no se usa directo: ver ABRIR_CURVA_DER_PX y ABRIR_CURVA_IZQ_PX) | cuanto se abre la curva hacia afuera (px). 0 = no se abre. Era 45 (se acercaba demasiado a la roja). En una curva a la IZQUIERDA 'afuera' es hacia la ROJA; en una a la derecha, hacia la azul
-CURVA_SALIDA_S = 0.55          # duracion de la salida desde que se endereza el tramo cercano
+CURVA_SALIDA_S = 0.65          # duracion de la salida desde que se endereza el tramo cercano
 CURVA_GIRO_SALIDA = 23         # mando minimo inicial de giro al salir (%)
 CURVA_ESPERA_GIRO_S = 0.4       # v10.4 (era 1.0). Con el rumbo cercano ya activo la curva se detecta mas tarde, asi que casi no hace falta esperar. Si ahora gira MUY pronto: 0.6 | si gira tarde: 0.2
 CURVA_RAMPA_GIRO_S = 0.5        # tiempo para alcanzar el giro solicitado tras la espera
@@ -230,6 +230,7 @@ FRAMES_CONFIRMAR_TAG = 4   # frames seguidos para creerle a un tag (identificaci
 ORDEN_VENTANA = 8          # los tags de ORDEN (8 a 13) se miran en los ultimos N frames, porque con el robot en movimiento se ven muy poco tiempo
 ORDEN_MIN_VISTAS = 2       # basta ver el tag de orden en este numero de esos frames (no tienen que ser seguidos) para aceptar la orden. Mas = mas seguro pero mas exigente
 TAG_MIN_PX = 25            # ignora tags mas pequenos que esto (falsos)
+ESTACION_PARAR_TRAS_QR_S = 7.3
 VELOCIDAD_APROXIMACION = 8  # velocidad maxima (%) mientras busca el faro IR de su estacion (tras leer el tag de la meta). Era 5: con tan poca fuerza los motores casi no mueven al robot y parecia que 'frenaba' al ver el tag. Si aun se queda parado, subelo de 1 en 1 (9, 10...)
 APROX_PULSOS = True    # True = aproximacion a pulsos (avanza y pausa). False = lento continuo como antes
 APROX_AV_PULSO = 20    # fuerza (%) mientras avanza en cada pulso
@@ -260,7 +261,7 @@ TAG13_PERDIDA_RATIO = 0.5  # si el tag 13 desaparece (sale de la imagen) habiend
 # frena un instante -> gira 90 grados a la izquierda sobre su eje -> sigue el carril nuevo.
 # El tag 6 solo lo hace si la orden es ir a descarga 3 o 4 (TAG13_IZQUIERDA_ESTACIONES). El 7 siempre.
 TAG_GIRO_PX = {6: 25, 7: 60}            # tamano (px) del tag al que EMPIEZA a contar el avance. Si el tag desaparece antes (sale de la imagen) habiendo llegado a la mitad de este tamano, cuenta igual  <-- CALIBRAR
-TAG_AVANCE_S = {6: 2.0, 7: 8.5}       # segundos de avance antes del giro
+TAG_AVANCE_S = {6: 2.0, 7: 8.6}       # segundos de avance antes del giro
 TAG_AVANCE_VEL = 35                     # velocidad (%) durante ese avance
 TAG_AVANCE_SEGUIR_CARRIL = (6,)         # tags que corrigen con el carril durante el avance
 TAG_PAUSA_S = 0.3                       # frena este tiempo entre el avance y el giro (que se asiente antes de girar)

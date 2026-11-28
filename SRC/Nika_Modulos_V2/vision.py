@@ -10,12 +10,23 @@ No hace calculos propios: recibe un frame, le pide el trabajo a los modulos de v
       rumbo > 0  -> el carril se curva hacia la derecha (lejos menos cerca)
 """
 import cv2
+import config as _cfg
 
 from memoria import mem
 from config import FRANJAS, ZONA_INICIO, KERNEL, TAMANO_IMAGEN, RESCATE_SIN_COMPUERTA
 import vision_carril
 import vision_tags
 import vision_obstaculos
+
+
+# Límites relativos al cuadro de cámara: izquierda, arriba, derecha, abajo.
+ROI_QR_ESTACION = getattr(_cfg, "ROI_QR_ESTACION", (0.81, 0.14, 0.99, 0.40))
+
+
+def _roi_qr_en_pixeles(ancho, alto):
+    izquierda, arriba, derecha, abajo = ROI_QR_ESTACION
+    return (round(izquierda * ancho), round(arriba * alto),
+            min(ancho - 1, round(derecha * ancho)), min(alto - 1, round(abajo * alto)))
 
 
 def procesar(captura, calibrar_suelo=False):
@@ -38,26 +49,10 @@ def procesar(captura, calibrar_suelo=False):
     seg = vision_carril.aplicar_compuerta(seg, vision_carril.crear_compuerta(ancho, alto))   # ignora lo de fuera de la pista
     rojo, azul = seg["rojo"], seg["azul"]
 
-    estado_previo = vision_carril.estado_aprendizaje()
     car = vision_carril.analizar_carril(rojo, azul, ancho, alto)
-    # Una deteccion lejana o de un solo borde puede ser valida pero insuficiente.
-    def calidad(c):
-        cerca = [(y, t) for (_, y), t in zip(c["centros"], c["tipos"])
-                 if y >= alto * 0.72]
-        return (int(c["valido"]), min(2, len(cerca)),
-                sum(t == "ambas" for _, t in cerca), len(c["centros"]))
-    if RESCATE_SIN_COMPUERTA and seg["compuerta"] is not None and (
-            not car["valido"] or calidad(car)[1] < 2 or car["lineas"] != "ambas") and not mem.modo_curva:
-        estado_filtrado = vision_carril.estado_aprendizaje()
-        vision_carril.restaurar_aprendizaje(estado_previo)
-        car_r = vision_carril.analizar_carril(rojo_sin, azul_sin, ancho, alto)
-        if calidad(car_r) > calidad(car):
-            car, rojo, azul = car_r, rojo_sin, azul_sin
-            seg["rojo"], seg["azul"], seg["fuera"], seg["compuerta"] = rojo_sin, azul_sin, None, None
-        else:
-            vision_carril.restaurar_aprendizaje(estado_filtrado)
-    elif RESCATE_SIN_COMPUERTA and not car["valido"] and seg["compuerta"] is not None:
-        vision_carril.restaurar_aprendizaje(estado_previo)
+    if RESCATE_SIN_COMPUERTA and not car["valido"] and seg["compuerta"] is not None:
+        # La compuerta se comio las lineas (la pista se movio mas de lo esperado): reintenta en este
+        # mismo frame con todo lo que se ve, en vez de quedar ciega varios frames.
         car_r = vision_carril.analizar_carril(rojo_sin, azul_sin, ancho, alto)
         if car_r["valido"]:
             car, rojo, azul = car_r, rojo_sin, azul_sin
@@ -89,8 +84,14 @@ def procesar(captura, calibrar_suelo=False):
 
     tags = vision_tags.detectar_tags(gris_tags, escala)
     excluir = cv2.dilate(cv2.bitwise_or(rojo, azul), KERNEL, iterations=2)   # zonas que no cuentan como "no suelo"
+    x1, y1, x2, y2 = _roi_qr_en_pixeles(ancho, alto)
+    info["tags_roi_estacion"] = {}
     for id_tag, puntos, tamano in tags:
         info["tags"][id_tag] = tamano
+        if _cfg.TAGS[id_tag][1] == "IDENTIFICACION":
+            x, y = puntos.mean(axis=0)
+            if x1 <= x <= x2 and y1 <= y <= y2:
+                info["tags_roi_estacion"][id_tag] = tamano
         cv2.fillPoly(excluir, [puntos.reshape(-1, 1, 2)], 255)
 
     obst_frac, obst_cm, obst_eval, y_stop = vision_obstaculos.evaluar(frame, corredor, excluir, calibrar_suelo)
@@ -112,4 +113,8 @@ def dibujar(frame, info):
     frame = vision_tags.dibujar_tags(frame, d["tags"])
     frame = vision_tags.dibujar_estado_meta(frame)
     frame = vision_obstaculos.dibujar_obstaculos(frame, info, d["y_stop"])
+    x1, y1, x2, y2 = _roi_qr_en_pixeles(ancho, alto)
+    color = _cfg.C_CELESTE
+    cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
+    cv2.putText(frame, "QR ESTACION", (x1, max(14, y1 - 5)), _cfg.FUENTE, 0.43, color, 1, cv2.LINE_AA)
     return frame

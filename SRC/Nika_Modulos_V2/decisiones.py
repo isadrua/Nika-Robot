@@ -6,14 +6,12 @@ lo que ve la camara y decide que hacer:
 
     ESPERANDO   -> espera ver el carril unos frames y arranca
     NAVEGANDO   -> sigue el carril, lee ordenes, vigila obstaculos y busca su estacion
-                   (al leer el tag de su estacion baja la velocidad y busca el faro IR)
+                   (al reconocer el QR de destino dentro del ROI cuenta el tiempo hasta frenar)
     BUSCANDO    -> perdio el carril: gira en el lugar para encontrarlo
     OBSTACULO   -> hay algo en el camino: frenada, espera a que se retire
     MANIOBRA    -> tag 6 o 7: avanza por tiempo, frena y gira 90 grados a la izquierda en el sitio
-    ESTACION_IR -> detecto el faro y freno: manda los pulsos de su estacion y espera los 9 pulsos de la base
-                   (la base los manda al terminar la carga/descarga; no contesta nada mas)
-    ESTACION_SALIDA -> ya recibio los 9 pulsos: espera la condicion del final de carrera para arrancar
-                   (carga: debe estar CARGADO | descarga: debe estar DESCARGADO y pasan 2 s mas)
+    ESTACION_IR -> después del freno, manda los pulsos de su estación
+    ESTACION_SALIDA -> espera 2 s cargado en carga o 5 s descargado en descarga
     DETENIDO    -> algo fallo (no encuentra el carril, error del IR...) o se pulso PARAR
     MANUAL      -> manda la persona desde la web
 
@@ -31,19 +29,17 @@ from config import (TAGS, ORDEN_A_ESTACION, ACEPTAR_NUEVAS_ORDENES, FRAMES_CONFI
                     TAG_GIRO_PX, TAG_GIRO_MEMORIA_S, VELOCIDAD_APROX_TAG, ORDEN_VENTANA, ORDEN_MIN_VISTAS,
                     TAG_AVANCE_S, TAG_AVANCE_VEL, TAG_AVANCE_SEGUIR_CARRIL, TAG_PAUSA_S,
                     GIRO_90_CM, GIRO_VEL, GIRO_ANTICIPO_CM, TAG_GIRO_TIMEOUT_S,
-                    IR_ACTIVO, IR_OMITIR_OLVIDAR_S, APROX_MEMORIA_S,
-                    ESTACIONES_CARGA, CARGA_ESPERA_DESCARGADO_S,
+                    IR_ACTIVO, IR_OMITIR_OLVIDAR_S, ESTACIONES_CARGA,
                     TAG_AVANCE_TRAS_PERDERLO, TAG_PERDIDO_S)
 from config import RECTA_AVANCE_CAUTELA, RECTA_RAMPA_INICIAL_S
 from config import APROX_PULSOS, APROX_AV_PULSO, APROX_ON_S, APROX_OFF_S
 import config as _cfg
 SESGO_LATERAL_PX = getattr(_cfg, "SESGO_LATERAL_PX", 12)   # igual que en movimiento.py
-APROX_AL_PERDER_TAG = getattr(_cfg, "APROX_AL_PERDER_TAG", True)   # True = la aproximacion lenta empieza al DEJAR de ver el tag
-APROX_PERDIDO_S = getattr(_cfg, "APROX_PERDIDO_S", 0.4)            # segundos sin ver el tag para darlo por pasado
+ESTACION_PARAR_TRAS_QR_S = getattr(_cfg, "ESTACION_PARAR_TRAS_QR_S", 6.0)
+ESTACION_APROX_LENTA = getattr(_cfg, "ESTACION_APROX_LENTA", False)
 APROX_PULSOS_EN_CURVA = getattr(_cfg, "APROX_PULSOS_EN_CURVA", True)   # True = los pasitos tambien en curva
 from memoria import mem
 import movimiento
-import comunicacion
 from sensores import esta_cargado
 
 
@@ -131,8 +127,9 @@ def iniciar_maniobra(tag, ahora):
     if tag != TAG_INDICACION:
         mem.lat_f = mem.giro_f = 0.0
         mem.modo_curva = False
-    mem.tag6_rectas = 0
     mem.tag6_contando = False
+    mem.tag6_ausencia_s = 0.0
+    mem.tag6_perdido = False
     duracion = TAG_AVANCE_S[tag]
     if duracion > 0:
         _cambiar_fase("AVANCE", "MANIOBRA: avanzo %g s (tag %d)" % (duracion, tag), ahora)
@@ -192,20 +189,30 @@ def _terminar_maniobra(girado_cm, ahora):
     mem.ultima_accion = "tag %d: giro listo, sigo el carril" % tag
 
 
+def _reforzar_tag6(av, lat, giro):
+    """Refuerza la corrección sin superar el margen disponible por rueda."""
+    correccion = abs(lat) + abs(giro)
+    factor = min(1.25, max(0, av - 5) / max(1, correccion))
+    return int(lat * factor), int(giro * factor)
+
+
 def _avance_tag6(info, ahora):
-    """No abandona el carril al ver el 6. Conserva el tiempo de avance y solo gira en recta estable."""
+    """Sigue el carril hasta completar el avance y pasar al giro del tag 6."""
     reloj = time.monotonic()
     dt = max(0.0, reloj - mem.t_fase)
     mem.t_fase = reloj
-    recta = (info["carril"] and info.get("referencia_cercana", True)
-             and not mem.modo_curva and mem.curva_frames == 0
-             and abs(info.get("rumbo_cerca", info["rumbo"])) < _cfg.CURVA_SALIR_PX
-             and abs(info["rumbo"]) < _cfg.CURVA_ENTRAR_PX)
-    mem.tag6_rectas = mem.tag6_rectas + 1 if recta else 0
-    estable = mem.tag6_rectas >= 3
-    if info["carril"] and mem.tag6_contando:
-        # No contar pausas largas del proceso como avance real.
-        mem.avance_restante_s = max(0.0, mem.avance_restante_s - min(dt, 0.25))
+    visible = TAG_INDICACION in info["tags"]
+    avanzando = info["carril"] and mem.tag6_contando
+    if not mem.tag6_perdido:
+        if visible:
+            mem.tag6_ausencia_s = 0.0
+        elif avanzando:
+            mem.tag6_ausencia_s += dt
+            if mem.tag6_ausencia_s >= TAG_PERDIDO_S:
+                mem.tag6_perdido = True
+                mem.avance_restante_s = max(0.0, mem.avance_restante_s - mem.tag6_ausencia_s)
+    elif avanzando:
+        mem.avance_restante_s = max(0.0, mem.avance_restante_s - dt)
     mem.tag6_contando = False
     if not info["carril"]:
         if mem.modo_curva and CURVA_PERDIDA_S > 0:
@@ -223,18 +230,26 @@ def _avance_tag6(info, ahora):
         return True
     mem.perdido_frames = 0
     mem.t_perdido_curva = None
-    if estable and mem.avance_restante_s <= 0:
+    if mem.tag6_perdido and mem.avance_restante_s <= 0:
         movimiento.frenar()
         _cambiar_fase("PAUSA", "MANIOBRA: freno antes de girar (tag 6)", ahora)
         return True
     av, lat, giro = movimiento.calcular_mando(info)
-    if not (mem.modo_curva or mem.curva_frames > 0):
-        k = min(1.0, TAG_AVANCE_VEL / float(max(av, 1)))
-        av, lat, giro = round(av * k), round(lat * k), round(giro * k)
+    if mem.modo_curva and mem.salida_curva_s is not None:
+        progreso = (reloj - mem.salida_curva_s) / _cfg.CURVA_SALIDA_S
+        peso = min(1.0, max(0.0, 2.0 * (1.0 - progreso)))
+        minimo = min(_cfg.GIRO_MAX, round(_cfg.CURVA_GIRO_SALIDA * 0.85 * peso))
+        giro = mem.curva_dir * max(giro * mem.curva_dir, minimo)
+    elif not (mem.modo_curva or mem.curva_frames > 0):
+        # El límite de avance no debe reducir dos veces la corrección.
+        av = min(av, TAG_AVANCE_VEL)
+    lat, giro = _reforzar_tag6(av, lat, giro)
     movimiento.enviar_continuo(av, lat, giro, ahora)
     mem.tag6_contando = av > 0
-    mem.ultima_accion = ("tag 6: sigo carril, faltan %.1f s" % mem.avance_restante_s
-                        if estable else "tag 6: termino curva / confirmo recta (%.1f s)" % mem.avance_restante_s)
+    if mem.tag6_perdido:
+        mem.ultima_accion = "tag 6: sigo carril, faltan %.1f s para girar" % mem.avance_restante_s
+    else:
+        mem.ultima_accion = "tag 6: sigo el carril, espero perder el tag"
     return True
 
 
@@ -265,6 +280,8 @@ def ejecutar_maniobra(info, ahora):
             nombre = "(tag %d)" % tag if tag != -1 else "(prueba)"
             _cambiar_fase("GIRO", "MANIOBRA: giro 90 grados a la izquierda " + nombre, ahora)
             mem.t_ult_envio = 0.0
+            if tag == TAG_INDICACION:
+                movimiento.enviar_continuo(0, 0, -GIRO_VEL, ahora)
     elif mem.fase_tag == "GIRO":
         girado = _giro_cm(mem.tag_ini_cm)
         if girado is None and ahora - mem.t_fase > 1.0:
@@ -311,22 +328,19 @@ def revisar_tags_giro(info, ahora):
                 mem.t13 = "armado"
         if tag not in mem.armado_tam:
             continue
+        if tag == TAG_INDICACION:
+            # Entrar al seguimiento reforzado desde que se detecta el tag válido.
+            # Si el carril se perdió en ese frame, usar el tag armado al recuperarlo.
+            if not info["carril"]:
+                continue
+            iniciar_maniobra(tag, ahora)
+            return ejecutar_maniobra(info, ahora)
         px = TAG_GIRO_PX.get(tag, 0)
         if tag in TAG_AVANCE_TRAS_PERDERLO:
-            # no empieza mientras lo vea: espera a que deje de verlo (habiendo estado cerca) un instante
-            umbral = px if tag == 7 else TAG13_PERDIDA_RATIO * px
             ausencia = ahora - mem.armado_t[tag]
-            espera = 0.6 if tag == 7 else TAG_PERDIDO_S
-            llego = tam is None and mem.armado_tam[tag] >= umbral and ausencia >= espera
-            if llego:
-                if tag == TAG_INDICACION and (mem.estado != "NAVEGANDO" or not info["carril"]):
-                    continue
+            if tam is None and mem.armado_tam[tag] >= px and ausencia >= 0.6:
                 iniciar_maniobra(tag, ahora)
-                if tag == TAG_INDICACION:
-                    # Los 2 s incluyen la confirmacion de perdida del tag (0.3 s).
-                    mem.avance_restante_s = max(0.0, mem.avance_restante_s - ausencia)
-                elif tag == 7:
-                    mem.avance_restante_s -= ausencia  # Contar desde la ultima lectura.
+                mem.avance_restante_s -= ausencia  # Contar desde la ultima lectura.
                 return ejecutar_maniobra(info, ahora)
             continue
         if tam is not None:
@@ -340,32 +354,10 @@ def revisar_tags_giro(info, ahora):
     return False
 
 # =====================================================================
-#  Estaciones: baja la velocidad, reconoce el QR de destino, busca su faro, frena, manda pulsos, espera 9 pulsos
+#  Estaciones: reconoce el QR de destino, frena por tiempo y realiza el intercambio IR
 # =====================================================================
-def _seguir_navegando(ahora, omitir, ir):
-    """Vuelve a NAVEGANDO. Si omitir=True, la estacion que tenia delante se ignora hasta dejar de verla."""
-    if comunicacion.faro_bloqueado() and not ir.liberar_freno():
-        mem.estado = "DETENIDO: bloqueo IR no liberado"
-        return
-    if omitir:
-        mem.estacion_omitida = mem.estacion_cercana
-        mem.omitida_visto_en = ahora
-    mem.estacion_cercana = None
-    mem.intercambio_ir = None
-    mem.aprox_hasta = 0.0
-    mem.meta_armada = False
-    mem.lat_f = mem.giro_f = 0.0
-    mem.perdido_frames = 0
-    mem.av_f = float(VELOCIDAD_APROXIMACION)
-    mem.estado = "NAVEGANDO"
-
-
 def revisar_estaciones(info, confirmados, ahora, ir):
-    """Se llama en NAVEGANDO. Devuelve True si freno frente a la estacion.
-    1) Al leer el tag de su estacion (mem.meta) activa la aproximacion: velocidad baja (VELOCIDAD_APROXIMACION).
-    2) Sigue el carril y frena cuando detecta el faro de la base.
-    El tag se reconoce con META_MIN_VISTAS veces en los ultimos META_VENTANA frames (no hace falta que sean seguidos)."""
-    # La estacion que acaba de atender se ignora hasta dejar de verla (evita volver a frenar con el mismo faro)
+    """Frena al vencer el tiempo iniciado por el QR de destino dentro del ROI."""
     if mem.estacion_omitida is not None:
         if mem.estacion_omitida in info["tags"]:
             mem.omitida_visto_en = ahora
@@ -373,91 +365,41 @@ def revisar_estaciones(info, confirmados, ahora, ir):
             mem.estacion_omitida = None
     if mem.meta is None or not IR_ACTIVO or mem.estacion_omitida == mem.meta:
         return False
-
-    tam = info["tags"].get(mem.meta)
-    mem.hist_meta.append(tam)
-    del mem.hist_meta[:-META_VENTANA]
-    vistas = [t for t in mem.hist_meta if t is not None]
-    reconocida = len(vistas) >= META_MIN_VISTAS or mem.meta in confirmados
-    if tam is not None:
-        mem.ultimo_tam_meta = tam
-    instante = time.monotonic()
-    if mem.aprox_hasta and instante >= mem.aprox_hasta:
-        mem.aprox_hasta = 0.0
-        mem.meta_armada = False              # no encontro el faro: se rearma al volver a ver el tag
-        print("Faro no detectado en la ventana de aproximacion")
-    if tam is not None and reconocida and not mem.aprox_hasta and not mem.meta_armada:
-        mem.meta_armada = True
-        print("QR de destino reconocido: la aproximacion lenta empieza al dejar de verlo")
-    if tam is not None:
-        mem.meta_visto_t = instante
-        if mem.aprox_hasta:                  # ya aproximando y lo vuelve a ver: sigue la ventana
-            mem.aprox_hasta = instante + APROX_MEMORIA_S
-    if mem.meta_armada and not mem.aprox_hasta:
-        # La aproximacion lenta empieza cuando DEJA de ver el tag (o apenas lo reconoce, si APROX_AL_PERDER_TAG = False)
-        if not APROX_AL_PERDER_TAG or (tam is None and instante - mem.meta_visto_t >= APROX_PERDIDO_S):
-            mem.aprox_hasta = instante + APROX_MEMORIA_S
-            mem.meta_armada = False
-            print("Tag dejado atras: aproximacion lenta, busco el faro")
-    # El faro lo atiende exclusivamente el bloqueo prioritario, no esta rutina.
-    return False
-
-
-def prioridad_faro(info, confirmados, ir):
-    """Cancela maniobras anteriores y atiende un STOP enclavado, en cualquier estado."""
-    if not comunicacion.faro_bloqueado():
+    if mem.freno_manual or mem.modo_manual:
         return False
-    mem.faro_freno = True
-    mem.faro_visto = True
-    if comunicacion.freno_faro_pendiente():
-        comunicacion.parar_esp32()
-        mem.ultima_accion = "IR prioritario: confirmando envio del STOP"
-        return True
-    if mem.freno_manual or mem.modo_manual or mem.estado.startswith("DETENIDO") or ir.error:
-        movimiento.mantener_frenado()
-        if not mem.estado.startswith("DETENIDO"):
-            mem.estado = "DETENIDO: faro IR prioritario" if not ir.error else "DETENIDO: error IR"
-        mem.ultima_accion = "bloqueo IR: robot detenido"
-        return True
-    ahora = time.time()
-    if mem.estado == "ESTACION_IR":
-        atender_estacion(ir, ahora)
-        return True
-    if mem.estado == "ESTACION_SALIDA":
-        esperar_salida(ahora, ir)
-        return True
-    # No se reanuda un giro ni un desplazamiento pendiente despues de la parada.
-    movimiento.frenar()
-    mem.tag_giro_activo = mem.fase_tag = mem.tag_ini_cm = None
-    mem.armado_tam.clear()
-    mem.armado_t.clear()
-    mem.avance_restante_s = 0.0
-    mem.tag6_contando = False
-    mem.tag6_rectas = 0
-    mem.t13 = None
-    mem.modo_curva = False
-    mem.curva_frames = mem.recta_frames = 0
-    mem.t_perdido_curva = None
-    mem.lat_f = mem.giro_f = 0.0
+
+    instante = time.monotonic()
+    if not mem.meta_armada:
+        tam = info.get("tags_roi_estacion", {}).get(mem.meta)
+        mem.hist_meta.append(tam)
+        del mem.hist_meta[:-META_VENTANA]
+        if tam is None:
+            return False
+        mem.ultimo_tam_meta = tam
+        if mem.meta not in confirmados and sum(t is not None for t in mem.hist_meta) < META_MIN_VISTAS:
+            return False
+        mem.meta_armada = True
+        mem.meta_visto_t = instante
+        mem.aprox_hasta = instante + ESTACION_PARAR_TRAS_QR_S
+
+    if instante < mem.aprox_hasta:
+        return False
+
     mem.aprox_hasta = 0.0
     mem.meta_armada = False
-    destino, reconocida = ir.destino_faro
-    if (destino is None or destino != mem.meta or mem.estacion_omitida == destino
-            or not (reconocida or destino in confirmados)):
-        mem.estado = "DETENIDO: faro IR sin estacion confirmada"
-        mem.ultima_accion = "faro prioritario: no envio pulsos sin estacion confirmada"
+    if not movimiento.frenar():
+        mem.estado = "DETENIDO: no pude frenar para la estacion"
+        mem.ultima_accion = "fallo el envio del STOP a la ESP32"
         return True
-    mem.estacion_cercana = destino
+    mem.estacion_cercana = mem.meta
     mem.intercambio_ir = None
     mem.estado = "ESTACION_IR"
-    mem.ultima_accion = "faro prioritario: maniobra cancelada, inicio protocolo"
-    atender_estacion(ir, ahora)
+    atender_estacion(ir)
     return True
 
 
-def atender_estacion(ir, ahora):
-    """Estado ESTACION_IR: parado frente a la base. Manda los pulsos de su estacion y espera los 9 pulsos
-       que la base manda al terminar la carga/descarga (entonces sigue a ESTACION_SALIDA)."""
+def atender_estacion(ir):
+    """Envía una sola ráfaga antes de esperar el estado de carga de la estación."""
     movimiento.mantener_frenado()
     if mem.meta is None:
         mem.estado = "DETENIDO: estacion sin destino"
@@ -466,6 +408,7 @@ def atender_estacion(ir, ahora):
         mem.estado = "DETENIDO: error IR"
         mem.ultima_accion = ir.error
         return
+
     intercambio = mem.intercambio_ir
     if intercambio is None:
         intercambio = ir.iniciar(
@@ -476,67 +419,63 @@ def atender_estacion(ir, ahora):
         mem.intercambio_ir = intercambio
         intercambio.continuar.set()
         mem.ultima_accion = "mando %d pulsos a mi estacion" % intercambio.pulsos
-        print("Estacion IR: solicitud de %d pulsos" % intercambio.pulsos)
         return
-    if intercambio.fase == "RECHAZADO":
-        _seguir_navegando(ahora, omitir=True, ir=ir)
-        mem.ultima_accion = "estacion rechazada: sigo la ruta"
-        return
-    if intercambio.fase == "ERROR":
-        mem.estado = "DETENIDO: error IR"
+    if intercambio.fase in ("ERROR", "CANCELADO"):
+        mem.estado = "DETENIDO: envio IR incompleto"
         mem.ultima_accion = intercambio.detalle
         return
-    if intercambio.fase != "COMPLETO":
-        mem.ultima_accion = {
-            "ESPERA_OSCURIDAD": "ID enviado: espero que se apague el faro",
-            "ESPERA_ACEPTACION": "espero la respuesta de entrada",
-            "ESPERA_FIN": "espero la confirmacion final",
-        }.get(intercambio.fase, "enviando ID a la estacion")
-        return
-
-    # COMPLETO: llegaron los 9 pulsos. Falta la condicion del final de carrera para arrancar.
-    mem.orden_consumida = next((tag for tag, destino in ORDEN_A_ESTACION.items() if destino == mem.meta), None)
-    mem.estacion_salida = mem.meta
-    mem.meta = None
-    mem.hist_meta = []
-    mem.ultimo_tam_meta = 0.0
-    mem.intercambio_ir = None
-    mem.descargado_desde = None
-    mem.estado = "ESTACION_SALIDA"
-    mem.ultima_accion = "recibi los 9 pulsos: espero el final de carrera"
-    print(mem.ultima_accion)
+    if intercambio.fase == "COMPLETO":
+        mem.intercambio_ir = None
+        mem.estado_carga_desde = None
+        mem.estado = "ESTACION_SALIDA"
+        esperado = "cargado" if mem.meta in ESTACIONES_CARGA else "descargado"
+        mem.ultima_accion = "enviados %d pulsos; espero a estar %s" % (intercambio.pulsos, esperado)
+        print(mem.ultima_accion)
 
 
-def esperar_salida(ahora, ir):
-    """Estado ESTACION_SALIDA: ya llegaron los 9 pulsos, pero solo arranca si el final de carrera lo confirma:
-       estacion de CARGA    -> debe estar CARGADO
-       estacion de DESCARGA -> debe estar DESCARGADO y mantenerse asi CARGA_ESPERA_DESCARGADO_S segundos mas."""
+def esperar_salida_estacion(ahora):
+    """Reanuda cuando el estado de carga esperado se mantiene el tiempo requerido."""
     movimiento.mantener_frenado()
-    cargado = esta_cargado()
-    es_carga = mem.estacion_salida in ESTACIONES_CARGA
-    if cargado is None:
-        mem.ultima_accion = "el final de carrera no responde: no puedo confirmar, sigo esperando"
+    if mem.freno_manual or mem.modo_manual:
+        mem.estado_carga_desde = None
         return
-    if es_carga:
-        if not cargado:
-            mem.ultima_accion = "estacion de carga: espero a estar cargado"
-            return
-    else:
-        if cargado:
-            mem.descargado_desde = None
-            mem.ultima_accion = "estacion de descarga: espero a quedar descargado"
-            return
-        if mem.descargado_desde is None:
-            mem.descargado_desde = ahora
-        falta = CARGA_ESPERA_DESCARGADO_S - (ahora - mem.descargado_desde)
-        if falta > 0:
-            mem.ultima_accion = "descargado: espero %.1f s de precaucion" % falta
-            return
-    print("Condicion de salida cumplida: sigo mi camino")
-    mem.ultima_accion = "condicion cumplida: reanudo"
-    mem.estacion_omitida = mem.estacion_cercana       # no vuelve a parar en esta misma estacion hasta dejar de verla
+
+    es_carga = mem.meta in ESTACIONES_CARGA
+    esperado = "cargado" if es_carga else "descargado"
+    espera_s = 2.0 if es_carga else 5.0
+    cargado = esta_cargado()
+    if cargado is None or cargado != es_carga:
+        mem.estado_carga_desde = None
+        mem.ultima_accion = ("sin lectura del final de carrera; sigo frenado" if cargado is None
+                             else "espero a estar " + esperado)
+        return
+
+    instante = time.monotonic()
+    if mem.estado_carga_desde is None:
+        mem.estado_carga_desde = instante
+    falta = espera_s - (instante - mem.estado_carga_desde)
+    if falta > 0:
+        mem.ultima_accion = "%s: arranco en %.1f s" % (esperado, falta)
+        return
+    if mem.obstaculo:
+        mem.ultima_accion = esperado + ": espero que se retire el obstaculo"
+        return
+
+    mem.orden_consumida = next((tag for tag, destino in ORDEN_A_ESTACION.items()
+                                if destino == mem.meta), None)
+    mem.estacion_omitida = mem.estacion_cercana
     mem.omitida_visto_en = ahora
-    _seguir_navegando(ahora, omitir=False, ir=ir)
+    mem.estacion_cercana = mem.meta = None
+    mem.hist_meta.clear()
+    mem.ultimo_tam_meta = 0.0
+    mem.estado_carga_desde = None
+    mem.perdido_frames = 0
+    mem.lat_f = mem.giro_f = 0.0
+    mem.av_f = float(VELOCIDAD_APROXIMACION)
+    mem.t_inicio_nav = ahora
+    mem.t_ult_envio = 0.0
+    mem.estado = "NAVEGANDO"
+    mem.ultima_accion = "%s durante %.0f s: reanudo la marcha" % (esperado, espera_s)
 
 
 # =====================================================================
@@ -547,11 +486,15 @@ def hay_obstaculo_ahora(ahora):
     Siempre frena, tambien cerca de la base: un obstaculo ahi es otro carro cargando o descargando."""
     if not mem.obstaculo:
         return False
+    mem.obstaculo_desde = time.monotonic()
     movimiento.frenar()
     mem.estado_previo = mem.estado
     mem.estado = "OBSTACULO"
     mem.t_libre = None
     mem.ultima_accion = "obstaculo: me detengo y espero"
+    if mem.meta_armada and mem.aprox_hasta:
+        faltan = max(0.0, mem.aprox_hasta - mem.obstaculo_desde)
+        mem.ultima_accion = "obstaculo: cuenta de estacion pausada (%.1f s)" % faltan
     print("Obstaculo detectado: me detengo")
     return True
 
@@ -574,13 +517,8 @@ def _reanudar_tras_perdida_esp32():
 
 def decidir(info, confirmados, ir):
     """Se llama una vez por frame. Mira el estado actual y decide que hacer."""
-    # Estado del enlace IR para mostrarlo en la web (se copia en cada ciclo, en cualquier estado)
-    mem.ir_rx, mem.ir_tx = ir.luz(), ir.emisor()
-    mem.ir_racha, mem.ir_ultima = ir.racha(), ir.ultima_racha()
-    mem.faro_visto = ir.faro() or comunicacion.faro_bloqueado()
-    # PRIORIDAD 1: antes de manual, obstaculos, curvas, tags y recuperacion I2C.
-    if prioridad_faro(info, confirmados, ir):
-        return
+    # Solo el emisor IR está activo durante la operación.
+    mem.ir_tx = ir.emisor()
     # En manual manda la persona. Parado (DETENIDO / OBSTACULO) se repite el freno: si el primero se perdio, no sigue rodando.
     if mem.estado == "MANUAL":
         return
@@ -609,6 +547,8 @@ def decidir(info, confirmados, ir):
 
     # ---- Seguridad comun: sin ESP32 frena y ESPERA; cuando vuelve, reanuda sola ----
     if mem.tele["fallos"] >= FALLOS_COMUNICACION:
+        if mem.estado == "ESTACION_SALIDA":
+            mem.estado_carga_desde = None
         if not mem.comm_perdida:
             print("La ESP32 dejo de contestar: freno y espero")
             mem.comm_perdida = True
@@ -618,12 +558,12 @@ def decidir(info, confirmados, ir):
     if mem.comm_perdida:
         _reanudar_tras_perdida_esp32()
 
-    # ---- Frenado frente a una estacion: protocolo IR (pulsos, respuesta de la base, 9 pulsos) ----
+    # ---- Frenado frente a una estación: envío de pulsos IR ----
     if mem.estado == "ESTACION_IR":
-        atender_estacion(ir, ahora)
+        atender_estacion(ir)
         return
     if mem.estado == "ESTACION_SALIDA":
-        esperar_salida(ahora, ir)
+        esperar_salida_estacion(ahora)
         return
 
     if IR_ACTIVO and mem.meta is not None and ir.error:
@@ -637,7 +577,6 @@ def decidir(info, confirmados, ir):
         if mem.fase_tag == "AVANCE" and hay_obstaculo_ahora(ahora):
             if mem.tag_giro_activo == TAG_INDICACION:
                 mem.tag6_contando = False
-                mem.tag6_rectas = 0
             else:
                 mem.avance_restante_s -= time.monotonic() - mem.t_fase
             return                                   # un obstaculo en el avance: espera (al girar en el sitio no se vigila)
@@ -652,6 +591,8 @@ def decidir(info, confirmados, ir):
         elif mem.t_libre is None:
             mem.t_libre = ahora
         elif ahora - mem.t_libre >= ESPERA_LIBRE_S:
+            if mem.meta_armada:
+                mem.aprox_hasta += time.monotonic() - mem.obstaculo_desde
             mem.estado = mem.estado_previo
             mem.perdido_frames = 0
             mem.lat_f = 0.0
@@ -667,6 +608,8 @@ def decidir(info, confirmados, ir):
     # ---- Buscando el carril: gira en el lugar ----
     if mem.estado == "BUSCANDO":
         if hay_obstaculo_ahora(ahora):
+            return
+        if revisar_estaciones(info, confirmados, ahora, ir):
             return
         if revisar_tags_giro(info, ahora):
             return
@@ -698,16 +641,17 @@ def decidir(info, confirmados, ir):
         leer_ordenes(confirmados)
         if hay_obstaculo_ahora(ahora):
             return
-        if revisar_tags_giro(info, ahora):
-            return
         if revisar_estaciones(info, confirmados, ahora, ir):
+            return
+        if revisar_tags_giro(info, ahora):
             return
         if info["carril"]:
             mem.perdido_frames = 0
             mem.t_perdido_curva = None
             av, lat, giro = movimiento.calcular_mando(info)
             en_curva = mem.modo_curva or mem.curva_frames > 0
-            aproximando = mem.meta is not None and bool(mem.aprox_hasta)
+            cuenta_estacion = mem.meta is not None and bool(mem.aprox_hasta)
+            aproximando = cuenta_estacion and ESTACION_APROX_LENTA
             if not en_curva:
                 progreso = min(1.0, max(0.0, (ahora - mem.t_inicio_nav) / RECTA_RAMPA_INICIAL_S))
                 if not info.get("referencia_cercana", True):
@@ -748,7 +692,7 @@ def decidir(info, confirmados, ir):
             if pulsos:
                 en_pulso = (ahora % (APROX_ON_S + APROX_OFF_S)) < APROX_ON_S
                 if not en_pulso:
-                    av = lat = giro = 0               # pausa: parado, escuchando el faro (el latido se sigue mandando)
+                    av = lat = giro = 0               # pausa del avance intermitente (el latido se sigue mandando)
             movimiento.enviar_continuo(av, lat, giro, ahora)
             # Guardar el sentido confirmado, no un rumbo aislado de la imagen.
             if mem.modo_curva:
@@ -761,8 +705,9 @@ def decidir(info, confirmados, ir):
                 mem.ultima_accion = "me desplazo a la izquierda"
             else:
                 mem.ultima_accion = "recto"
-            if pulsos:
-                mem.ultima_accion = ("aproximo: avanzo" if en_pulso else "aproximo: pauso") + " y escucho el faro"
+            if cuenta_estacion:
+                faltan = max(0.0, mem.aprox_hasta - time.monotonic())
+                mem.ultima_accion = "estacion de destino: freno en %.1f s" % faltan
             if info["lineas"] != "ambas":
                 mem.ultima_accion += " (" + info["lineas"] + ")"
             if mem.modo_curva:
