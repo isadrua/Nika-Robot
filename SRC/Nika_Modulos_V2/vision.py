@@ -56,12 +56,19 @@ def procesar(captura, calibrar_suelo=False):
     # su separacion ya haya sido medida en esa misma franja.
     y_inicio = int(alto * ZONA_INICIO)
     paso = (alto - y_inicio) // FRANJAS
+    rojas = []
     cercanas = 0
-    for (_, y), tipo in zip(car["centros"], car["tipos"]):
+    for (x_der, y), tipo in zip(car["der"], car["tipos"]):
         i = (y - y_inicio) // paso
+        if i >= FRANJAS // 3 and tipo in ("ambas", "roja"):
+            rojas.append(x_der / ancho)
         if i >= FRANJAS - 4 and (tipo == "ambas" or mem.semi[i] is not None):
             cercanas += 1
     info["referencia_cercana"] = cercanas >= 2
+    # Dos franjas deben confirmar el borde. Con solo azul, la roja es inferida.
+    if len(rojas) >= 2:
+        rojas.sort()
+        info["extremos_roja"] = (rojas[1], rojas[-2])
     corredor = vision_carril.crear_corredor(car, ancho, alto)
 
     tags = vision_tags.detectar_tags(gris_tags, escala)

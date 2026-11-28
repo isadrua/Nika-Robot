@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from queue import Empty, Queue
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from time import monotonic
 
 import comunicacion
@@ -33,7 +33,7 @@ PAUSA_INICIAL_S = 0.0
 MIN_PULSO_S = 0.050
 MAX_PULSO_S = 0.500
 SILENCIO_RAFAGA_S = 0.700
-FARO_S = 0.030     # luz continua minima para dar por visto el faro (igual que TIEMPO_FARO_MS = 300 del codigo de la ESP32; mayor que un pulso de 0.2 s y menor que 0.5 s). Menos = frena antes
+FARO_S = 0.600     # Confirmacion de luz en la aproximacion al destino.
 FARO_FRENO_DIRECTO = True  # v10.4: el PROPIO hilo IR manda el freno a la ESP32 en el instante en que ve el faro (sin esperar al siguiente frame de la camara)
 POLL_S = 0.003            # v10.4: cada cuanto mira el receptor este hilo (era 0.010)
 FARO_HUECO_S = 0.040      # un parpadeo de oscuridad mas corto que esto NO reinicia la cuenta (el receptor digital a veces parpadea con luz ambiente)
@@ -102,7 +102,8 @@ class EnlaceEstaciones:
         self._tx = False           # el emisor esta encendido en este instante
         self._racha_s = 0.0        # cuanto lleva viendo luz SIN parar (necesita FARO_S para ser faro)
         self._ultima_racha = 0.0   # duracion de la ultima racha de luz que ya termino
-        self._armado = False       # decisiones.py lo activa solo cuando Nika debe parar si ve el faro
+        self._lock_faro = Lock()
+        self._destino_faro = None
         self._disparado = False    # ya se mando el freno directo para este faro
         self.error = None
 
@@ -132,11 +133,29 @@ class EnlaceEstaciones:
         self._hilo.join()
         self._lineas.release()
 
+    def _aproximando(self):
+        return (mem.estado == "NAVEGANDO" and mem.meta is not None
+                and mem.meta != mem.estacion_omitida and not mem.modo_manual
+                and not mem.freno_manual and mem.aprox_hasta > monotonic())
+
+    def _limpiar_faro(self):
+        self._ultima_luz = None
+        self._ultimo_activo = 0.0
+        self._faro_t = -1e9
+        self._racha_s = self._ultima_racha = 0.0
+        self._luz = self._faro = self._disparado = False
+
     def faro(self):
-        return self._faro or (monotonic() - self._faro_t) <= FARO_RETENCION_S
+        with self._lock_faro:
+            return (self._destino_faro == mem.meta and self._aproximando()
+                    and (self._faro or monotonic() - self._faro_t <= FARO_RETENCION_S))
 
     def armar(self, valor):
-        self._armado = bool(valor)
+        with self._lock_faro:
+            destino = mem.meta if valor and self._aproximando() else None
+            if destino != self._destino_faro:
+                self._limpiar_faro()
+                self._destino_faro = destino
 
     def _frenar_ya(self):
         """Freno inmediato desde este hilo. Primero se bloquean las ordenes auto de avance (mem.faro_freno) y luego se frena."""
@@ -204,7 +223,7 @@ class EnlaceEstaciones:
             self._faro_t = ahora
         if not self._faro:
             self._disparado = False
-        elif FARO_FRENO_DIRECTO and self._armado and not self._disparado:
+        elif FARO_FRENO_DIRECTO and not self._disparado and self._aproximando() and self._destino_faro == mem.meta:
             self._disparado = True
             self._frenar_ya()
 
@@ -215,7 +234,13 @@ class EnlaceEstaciones:
                 try:
                     operacion = self._cola.get(timeout=POLL_S)
                 except Empty:
-                    self._vigilar_faro()
+                    with self._lock_faro:
+                        if self._destino_faro is not None:
+                            if self._destino_faro == mem.meta and self._aproximando():
+                                self._vigilar_faro()
+                            else:
+                                self._limpiar_faro()
+                                self._destino_faro = None
                     continue
                 self._ultima_luz = None
                 self._faro = False

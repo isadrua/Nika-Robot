@@ -44,6 +44,26 @@ class Memoria:
 
     def reiniciar(self):
         """Vuelve al estado inicial (boton Reiniciar de la web)."""
+        # El reinicio puede ocurrir con el robot en otra posicion. Borra las
+        # referencias visuales del frame anterior para que no cierre la busqueda
+        # del carril sobre una compuerta o curva que ya no corresponde.
+        self.ultimo_info = {"carril": False, "error": 0.0, "lineas": "ninguna"}
+        self.modo_curva = False
+        self.curva_dir = 1
+        self.inicio_curva_s = None
+        self.salida_curva_s = None
+        self.sentido_entrada_curva = 0
+        self.curva_frames = self.recta_frames = 0
+        self.t_perdido_curva = None
+        self.prev_xr = [None] * FRANJAS
+        self.prev_xa = [None] * FRANJAS
+        self.prev_perdido = 0
+        self.compuerta = None
+        self.compuerta_perdido = 0
+        self.lat_f = self.giro_f = 0.0
+        self.av_f = float(VELOCIDAD_AUTO)
+        self.ultimo_cmd = (0, 0, 0)
+        # El ancho y la separacion de las lineas aprendidos se conservan.
         # Estado general y orden recibida
         self.estado = "ESPERANDO"
         self.meta = None                # id del tag de la estacion a la que debe llegar

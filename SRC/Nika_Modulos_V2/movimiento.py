@@ -21,8 +21,9 @@ import comunicacion
 import registro
 
 
-# Sesgo lateral: corre el objetivo hacia la linea AZUL (izquierda), lejos de la roja. Se ajusta en config.py (SESGO_LATERAL_PX).
-SESGO_LATERAL_PX = getattr(_cfg, "SESGO_LATERAL_PX", 12)
+# Sesgo hacia el centro/derecha del carril para dejar mas margen a la linea azul.
+# El codigo resta este valor al error, por eso un valor negativo desplaza el objetivo a la derecha.
+SESGO_LATERAL_PX = getattr(_cfg, "SESGO_LATERAL_PX", -20)
 SOLO_CURVAS_IZQUIERDA = getattr(_cfg, "SOLO_CURVAS_IZQUIERDA", True)   # la pista solo tiene curvas a la izquierda
 ERROR_MAX_PX = getattr(_cfg, "ERROR_MAX_PX", 120)                       # tope del desvio (en el registro llegaba a -528 px)
 
@@ -115,7 +116,13 @@ def calcular_mando(info):
     navegando = mem.estado == "NAVEGANDO"
     zona_curva = mem.modo_curva or abs(info["rumbo"]) >= CURVA_ENTRAR_PX
     if navegando:
-        zona_curva = mem.modo_curva or mem.curva_frames > 0
+        rumbo_cerca = info.get("rumbo_cerca", info["rumbo"])
+        # Empieza a girar desde el primer frame con curva cercana. La confirmacion
+        # de mem.modo_curva sigue controlando cuando se ignora la linea azul.
+        curva_detectada = abs(rumbo_cerca) >= CURVA_ENTRAR_PX
+        if SOLO_CURVAS_IZQUIERDA:
+            curva_detectada = rumbo_cerca <= -CURVA_ENTRAR_PX
+        zona_curva = mem.modo_curva or mem.curva_frames > 0 or curva_detectada
     if zona_curva or not MODO_RECTA_RAPIDO:
         error, rumbo = info["error"], info["rumbo"]
         gan_lat, zm_lat, lat_max, suav = GANANCIA_LATERAL, ZONA_MUERTA_PX, LATERAL_MAX, SUAVIZADO
@@ -132,7 +139,14 @@ def calcular_mando(info):
     entrada = 1.0
     if curva_pista:
         ahora = time.monotonic()
-        transcurrido = ahora - mem.inicio_curva_s - CURVA_ESPERA_GIRO_S
+        margen = 0.18  # fraccion del ancho a partir de la cual anticipar el giro
+        urgencia = 0.0
+        if "extremos_roja" in info and mem.salida_curva_s is None and rumbo_ef * mem.curva_dir > 0:
+            izquierda, derecha = info["extremos_roja"]
+            distancia = izquierda if mem.curva_dir < 0 else 1.0 - derecha
+            urgencia = max(0.0, min(1.0, 1.0 - distancia / margen))
+        espera = CURVA_ESPERA_GIRO_S * (1.0 - 0.5 * urgencia)
+        transcurrido = ahora - mem.inicio_curva_s - espera
         entrada = min(1.0, max(0.0, transcurrido / CURVA_RAMPA_GIRO_S))
         # Dos franjas cercanas para centrar el chasis aun mientras espera para girar.
         error = info.get("error_recta", error)
@@ -149,7 +163,7 @@ def calcular_mando(info):
             fuerza *= max(0.0, 1.0 - mem.recta_frames / float(CURVA_FRAMES_SALIR))
         abrir = ABRIR_CURVA_DER_PX if mem.curva_dir > 0 else ABRIR_CURVA_IZQ_PX
         error = error - mem.curva_dir * abrir * fuerza * entrada + CURVA_SESGO_ROJA_PX * fuerza
-    error = error - SESGO_LATERAL_PX          # sesgo: mas lejos de la roja (positivo = hacia la azul)
+    error = error - SESGO_LATERAL_PX          # valor negativo empuja hacia el centro/derecha del carril
     error = limitar(error, ERROR_MAX_PX)      # un desvio absurdo (linea fuera de la imagen) no debe disparar el lateral
     lat = 0.0 if abs(error) < zm_lat else error * gan_lat
     # En RECTA (sin curva) se usa el giro suave de siempre; asi no zigzaguea y centra bien. En cuanto la
@@ -161,6 +175,8 @@ def calcular_mando(info):
     else:
         gan_giro, zona_muerta = GANANCIA_GIRO_RECTA, ZONA_MUERTA_RUMBO_RECTA_PX
     giro = 0.0 if abs(rumbo_ef) < zona_muerta else rumbo_ef * gan_giro
+    if curva_pista and giro * mem.curva_dir > 0 and "extremos_roja" in info:
+        giro *= 1.10 + 0.10 * urgencia
     if navegando and not zona_curva and abs(info["rumbo"]) >= CURVA_SALIR_PX:
         giro = 0.0
     if curva_pista and mem.salida_curva_s is not None:
