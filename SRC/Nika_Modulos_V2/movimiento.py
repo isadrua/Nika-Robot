@@ -74,12 +74,22 @@ def enviar_continuo(av, lat, giro, ahora):
 
 
 # ---------- Curvas ----------
+def _avanzando_tag6():
+    return (mem.estado.startswith("MANIOBRA") and mem.fase_tag == "AVANCE"
+            and mem.tag_giro_activo == 6)
+
+
 def actualizar_modo_curva(info):
     """Confirma la curva con el tramo cercano y rearma la espera para cada entrada."""
-    if mem.estado != "NAVEGANDO" or not info["carril"]:
-        mem.inicio_curva_s = mem.salida_curva_s = None
+    avance_tag6 = _avanzando_tag6()
+    siguiendo_carril = mem.estado == "NAVEGANDO" or avance_tag6
+    if not siguiendo_carril or not info["carril"]:
+        mem.salida_curva_s = None
         mem.curva_frames = mem.recta_frames = 0
-        if mem.estado not in ("NAVEGANDO", "OBSTACULO"):
+        # El tag 6 usa la curva activa para recuperarse si pierde la imagen.
+        if not (avance_tag6 and mem.modo_curva):
+            mem.inicio_curva_s = None
+        if not siguiendo_carril and mem.estado != "OBSTACULO":
             mem.modo_curva = False
         return
     cerca = info.get("rumbo_cerca", info["rumbo"])
@@ -128,7 +138,7 @@ def calcular_mando(info):
     avanza (cada inversion es un pico de corriente)."""
     # CURVA: se mide y se mueve como siempre (error con 3 franjas, rumbo con todas). RECTA: valores mas rapidos
     # y mirando casi solo lo cercano. "Curva" = modo curva o rumbo grande (el rumbo de siempre decide).
-    navegando = mem.estado == "NAVEGANDO"
+    navegando = mem.estado == "NAVEGANDO" or _avanzando_tag6()
     zona_curva = mem.modo_curva or abs(info["rumbo"]) >= CURVA_ENTRAR_PX
     if navegando:
         rumbo_cerca = info.get("rumbo_cerca", info["rumbo"])
@@ -150,7 +160,7 @@ def calcular_mando(info):
     if GIRO_CON_RUMBO_CERCANO and "rumbo_cerca" in info and (zona_curva or not MODO_RECTA_RAPIDO):
         cerca = info["rumbo_cerca"]
         rumbo_ef = cerca + GIRO_MEZCLA_LEJOS * (rumbo - cerca)
-    curva_pista = zona_curva and mem.estado == "NAVEGANDO"
+    curva_pista = zona_curva and navegando
     entrada = 1.0
     if curva_pista:
         ahora = time.monotonic()
