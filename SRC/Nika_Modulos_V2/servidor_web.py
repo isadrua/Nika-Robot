@@ -24,6 +24,7 @@ import decisiones
 from sensores import esta_cargado
 
 app = Flask(__name__)
+enlace_ir = None  # main.py publica el vigilante GPIO activo
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "pagina.html"), encoding="utf-8") as f:
     PAGINA = f.read()
@@ -78,6 +79,10 @@ def reiniciar():
     """Vuelve al modo automatico desde cero."""
     comunicacion.parar_esp32()                  # primero frena (no espera al cerrojo)
     with mem.cerrojo:                           # el ciclo del robot no esta a mitad de una decision
+        if comunicacion.faro_bloqueado():
+            if (not mem.estado.startswith("DETENIDO") or enlace_ir is None
+                    or not enlace_ir.liberar_freno(solo_oscuro=True)):
+                return "Bloqueo IR activo: termine el protocolo o pulse PARAR y despeje el faro antes de reiniciar", 409
         mem.modo_manual = False
         mem.reiniciar()
         mem.freno_manual = False
@@ -87,11 +92,14 @@ def reiniciar():
 @app.route("/manual")
 def activar_manual():
     """Pasa a manejo manual. Frena primero y bloquea la navegacion automatica."""
-    mem.modo_manual = True            # desde ahora enviar() rechaza las ordenes automaticas
     comunicacion.parar_esp32()
     with mem.cerrojo:
+        if comunicacion.faro_bloqueado():
+            return "Bloqueo IR activo: no se permite modo manual", 409
+        mem.modo_manual = True
         mem.freno_manual = False
         mem.estado = "MANUAL"
+        comunicacion.parar_esp32()  # ninguna decision auto puede adelantarse al freno
     return "Modo manual activado"
 
 
@@ -103,6 +111,8 @@ def mover():
             return int(max(-100, min(100, float(request.args.get(nombre, 0)))))
         except ValueError:
             return 0
+    if comunicacion.faro_bloqueado():
+        return "Bloqueo IR activo: movimiento prohibido", 409
     if not mem.modo_manual:
         return "Primero activa el modo manual"
     ok = comunicacion.mandar_movimiento(valor("av"), valor("lat"), valor("giro"), "manual")
@@ -112,7 +122,7 @@ def mover():
 @app.route("/parar")
 def parar():
     """Freno de los 4 motores. En manual solo frena; en automatico ademas bloquea."""
-    if mem.modo_manual:
+    if mem.modo_manual and not comunicacion.faro_bloqueado():
         comunicacion.parar_esp32()
         return "Freno aplicado"
     mem.freno_manual = True           # desde ya enviar() rechaza cualquier avance
@@ -128,6 +138,8 @@ def probar_giro():
     if mem.modo_manual:
         return "Primero sal del modo manual (boton Reiniciar)"
     with mem.cerrojo:
+        if comunicacion.faro_bloqueado():
+            return "Bloqueo IR activo: giro prohibido", 409
         mem.freno_manual = False
         decisiones.iniciar_giro_prueba()
     return "Girando 90 grados a la izquierda (prueba). Al terminar mide cuantos grados giro de verdad"

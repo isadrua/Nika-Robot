@@ -49,7 +49,8 @@ def bucle_principal(ir):
                 vision_obstaculos.actualizar_obstaculo(info)
                 confirmados = decisiones.actualizar_tags(info["tags"])
                 mem.ultimo_info = info
-                movimiento.actualizar_modo_curva(info)
+                if not comunicacion.faro_bloqueado():
+                    movimiento.actualizar_modo_curva(info)
 
                 # 3) Decidir y mover
                 decisiones.decidir(info, confirmados, ir)
@@ -94,6 +95,7 @@ def main():
     try:
         # El enlace IR es dueno de los GPIO 23 (RX) y 24 (TX). Con IR_ACTIVO = False se usa uno "nulo" que no toca nada.
         with (EnlaceEstaciones() if IR_ACTIVO else EnlaceNulo()) as ir:
+            servidor_web.enlace_ir = ir
             threading.Thread(target=bucle_principal, args=(ir,), daemon=True).start()
             try:
                 servidor_web.iniciar_servidor()

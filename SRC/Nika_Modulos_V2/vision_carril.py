@@ -168,7 +168,7 @@ def _quedarse_con_lo_de_adentro(mascara, banda):
     total = np.bincount(etiquetas.ravel(), minlength=n)
     buenas = dentro >= (COMPUERTA_DENTRO_MIN_CURVA if en_zona_curva() else COMPUERTA_DENTRO_MIN) * np.maximum(total, 1)
     buenas[0] = False                                                   # la etiqueta 0 es el fondo
-    se_queda = np.where(buenas[etiquetas] & (banda > 0), 255, 0).astype(np.uint8)
+    se_queda = np.where(buenas[etiquetas] & (banda > 0) & (mascara > 0), 255, 0).astype(np.uint8)
     return se_queda, cv2.bitwise_and(mascara, cv2.bitwise_not(se_queda))
 
 
@@ -197,7 +197,7 @@ def actualizar_compuerta(car):
         mem.compuerta_perdido = 0
     else:
         mem.compuerta_perdido += 1
-        if mem.compuerta_perdido > COMPUERTA_FRAMES_PERDIDO:
+        if mem.compuerta_perdido >= COMPUERTA_FRAMES_PERDIDO:
             mem.compuerta = None
 
 
@@ -228,7 +228,10 @@ def semi_estimada(i):
     for d in range(1, FRANJAS):
         for j in (i - d, i + d):
             if 0 <= j < FRANJAS and semi[j] is not None:
-                return semi[j]
+                paso = (480 - int(480 * ZONA_INICIO)) // FRANJAS
+                yi = int(480 * ZONA_INICIO) + (i + 0.5) * paso
+                yj = int(480 * ZONA_INICIO) + (j + 0.5) * paso
+                return semi[j] * max(yi - HORIZ_Y, 1.0) / max(yj - HORIZ_Y, 1.0)
     return None
 
 
@@ -378,7 +381,11 @@ def _elegir_franja(rojo, azul, y1, y2, i, ancho, ys):
                 if costo > (SEP_PAR_TOL_PEGADO if (a["pegado"] or r["pegado"]) else SEP_PAR_TOL):
                     continue
             else:
-                costo = sep
+                costo = abs((a["x"] + r["x"]) / 2.0 - ancho / 2.0) / ancho + 0.15 * sep / ancho
+            # Evita elegir otro carril solo porque tiene un ancho parecido.
+            for g, previo in ((a, mem.prev_xa[i]), (r, mem.prev_xr[i])):
+                if previo is not None:
+                    costo += 0.35 * abs(g["x"] - previo) / ancho
             if mejor is None or costo < mejor[0]:
                 mejor = (costo, a, r)
     if mejor is not None:
@@ -563,22 +570,34 @@ def _analizar(rojo, azul, ancho, alto, filtro):
     return res
 
 
+def estado_aprendizaje():
+    return {k: (v.copy() if isinstance(v, list) else v) for k in
+            ("semi", "semi_rechazos", "w_rojo", "w_azul", "prev_xr", "prev_xa", "prev_perdido")
+            for v in [getattr(mem, k)]}
+
+
+def restaurar_aprendizaje(estado):
+    for k, v in estado.items():
+        setattr(mem, k, v.copy() if isinstance(v, list) else v)
+
+
 def analizar_carril(rojo, azul, ancho, alto):
-    """Busca el centro del carril franja por franja:
-       - se ven las dos lineas  -> el centro es el punto medio (y se aprende la separacion)
-       - se ve solo una          -> el centro se calcula con la separacion aprendida
-    Con FILTRO_AGENTES elige que grupos de color son las lineas de MI carril (ignora medias, zapatos...).
-    Si con el filtro no hay carril, reintenta a la manera antigua en el mismo frame.
-    Devuelve un diccionario con los puntos, el desvio (error) y la curva (rumbo)."""
-    if not FILTRO_AGENTES:
-        return _analizar(rojo, azul, ancho, alto, False)
-    res = _analizar(rojo, azul, ancho, alto, True)
-    if not res["valido"] and FILTRO_FALLBACK:
-        res2 = _analizar(rojo, azul, ancho, alto, False)
+    """Los intentos fallidos no contaminan la geometria aprendida."""
+    inicial = estado_aprendizaje()
+    res = _analizar(rojo, azul, ancho, alto, FILTRO_AGENTES)
+    if res["valido"]:
+        return res
+    restaurar_aprendizaje(inicial)
+    if FILTRO_AGENTES and FILTRO_FALLBACK:
+        # Reintentar con grupos, pero sin posiciones antiguas; nunca promediar objetos de todo el cuadro.
+        _olvidar_previos()
+        res2 = _analizar(rojo, azul, ancho, alto, True)
         if res2["valido"]:
-            _olvidar_previos()
-            res2["fallback"] = True
             return res2
+        restaurar_aprendizaje(inicial)
+    mem.prev_perdido += 1
+    if mem.prev_perdido >= PRIOR_FRAMES_MAX:
+        _olvidar_previos()
     return res
 
 

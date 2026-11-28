@@ -16,6 +16,35 @@ from memoria import mem
 
 bus = None                       # se abre en iniciar()
 lock_i2c = threading.Lock()      # evita que dos hilos usen el bus a la vez
+# Enclavamiento independiente de mem.reiniciar() y de la camara.
+_faro_bloqueo = threading.Event()
+_faro_stop_pendiente = threading.Event()
+
+
+def faro_bloqueado():
+    return _faro_bloqueo.is_set()
+
+
+def freno_faro_pendiente():
+    return _faro_stop_pendiente.is_set()
+
+
+def activar_freno_faro():
+    # Antes de esperar al bus: invalida TODAS las ordenes de movimiento.
+    _faro_bloqueo.set()
+    _faro_stop_pendiente.set()
+    mem.faro_freno = True
+    return parar_esp32()
+
+
+def liberar_freno_faro():
+    # Solo se llama desde EnlaceEstaciones, bajo su cerrojo de prioridad.
+    with lock_i2c:
+        if _faro_stop_pendiente.is_set():
+            return False
+        mem.faro_freno = False
+        _faro_bloqueo.clear()
+        return True
 
 
 # ---------- Bus I2C "crudo" ----------
@@ -54,7 +83,14 @@ def enviar(cmd, datos=(), origen="sistema"):
     El freno y el reinicio de encoders siempre pasan; el movimiento no."""
     if bus is None:
         return False
+    # Evita que los mandos se encolen delante del STOP prioritario.
+    if cmd != CMD_STOP and _faro_stop_pendiente.is_set():
+        return False
+    if cmd == CMD_MOVER and faro_bloqueado():
+        return False
     with lock_i2c:
+        if cmd != CMD_STOP and _faro_stop_pendiente.is_set():
+            return False
         if cmd == CMD_MOVER:
             if mem.freno_manual:
                 return False
@@ -62,10 +98,12 @@ def enviar(cmd, datos=(), origen="sistema"):
                 return False
             if origen == "auto" and mem.modo_manual:
                 return False
-            if origen == "auto" and mem.faro_freno:      # el hilo IR ya freno por el faro: ninguna orden vieja lo hace avanzar
+            if faro_bloqueado() or mem.faro_freno:  # bloqueo auto, manual y cualquier otro origen
                 return False
         try:
             bus.escribir([cmd] + list(datos) if datos else [cmd, 0])
+            if cmd == CMD_STOP and faro_bloqueado():
+                _faro_stop_pendiente.clear()
             return True
         except OSError as e:
             avisar_error("enviar", e)
@@ -89,7 +127,11 @@ def leer_telemetria():
     tele = mem.tele
     if bus is None:
         return False
+    if _faro_stop_pendiente.is_set():
+        return False  # no contabilizar como fallo: se cede el bus al STOP
     with lock_i2c:
+        if _faro_stop_pendiente.is_set():
+            return False
         try:
             datos = bus.leer(TAM_TELEMETRIA)
             error = None

@@ -38,10 +38,26 @@ def procesar(captura, calibrar_suelo=False):
     seg = vision_carril.aplicar_compuerta(seg, vision_carril.crear_compuerta(ancho, alto))   # ignora lo de fuera de la pista
     rojo, azul = seg["rojo"], seg["azul"]
 
+    estado_previo = vision_carril.estado_aprendizaje()
     car = vision_carril.analizar_carril(rojo, azul, ancho, alto)
-    if RESCATE_SIN_COMPUERTA and not car["valido"] and seg["compuerta"] is not None:
-        # La compuerta se comio las lineas (la pista se movio mas de lo esperado): reintenta en este
-        # mismo frame con todo lo que se ve, en vez de quedar ciega varios frames.
+    # Una deteccion lejana o de un solo borde puede ser valida pero insuficiente.
+    def calidad(c):
+        cerca = [(y, t) for (_, y), t in zip(c["centros"], c["tipos"])
+                 if y >= alto * 0.72]
+        return (int(c["valido"]), min(2, len(cerca)),
+                sum(t == "ambas" for _, t in cerca), len(c["centros"]))
+    if RESCATE_SIN_COMPUERTA and seg["compuerta"] is not None and (
+            not car["valido"] or calidad(car)[1] < 2 or car["lineas"] != "ambas") and not mem.modo_curva:
+        estado_filtrado = vision_carril.estado_aprendizaje()
+        vision_carril.restaurar_aprendizaje(estado_previo)
+        car_r = vision_carril.analizar_carril(rojo_sin, azul_sin, ancho, alto)
+        if calidad(car_r) > calidad(car):
+            car, rojo, azul = car_r, rojo_sin, azul_sin
+            seg["rojo"], seg["azul"], seg["fuera"], seg["compuerta"] = rojo_sin, azul_sin, None, None
+        else:
+            vision_carril.restaurar_aprendizaje(estado_filtrado)
+    elif RESCATE_SIN_COMPUERTA and not car["valido"] and seg["compuerta"] is not None:
+        vision_carril.restaurar_aprendizaje(estado_previo)
         car_r = vision_carril.analizar_carril(rojo_sin, azul_sin, ancho, alto)
         if car_r["valido"]:
             car, rojo, azul = car_r, rojo_sin, azul_sin
