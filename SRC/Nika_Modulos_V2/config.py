@@ -134,8 +134,8 @@ ABRIR_CURVA_IZQ_PX = 38    # curvas a la IZQUIERDA (afuera = hacia la roja; cuid
 # -> espera los 9 pulsos que manda la base al terminar la carga/descarga (es lo unico que contesta) -> espera la condicion del
 # final de carrera (solo despues de una estacion, no al iniciar) -> sigue su camino.
 IR_ACTIVO = True            # False = SOLO para probar el carril sin la base: nunca se detiene en estaciones
-ESTACION_AVANCE_FARO_CM = 2.0
-ESTACION_ESPERA_REINTENTO_S = 5.0
+ESTACION_AVANCE_FARO_CM = 1.0
+ESTACION_ESPERA_REINTENTO_S = 8.0
 APROX_MEMORIA_S = 22.0       # tras ver por ultima vez el tag de su estacion, sigue lento buscando el faro durante estos segundos (si no lo encuentra, vuelve a la velocidad normal y lo reintenta en la siguiente vuelta)
 IR_OMITIR_OLVIDAR_S = 3.0   # la estacion recien atendida se ignora hasta que se deja de ver este tiempo (evita frenar otra vez con el mismo faro)
 ESTACIONES_CARGA = (0, 1)   # tags de las estaciones de CARGA. El resto (2 a 5) son de descarga
@@ -264,7 +264,7 @@ TAG13_PERDIDA_RATIO = 0.5  # si el tag 13 desaparece (sale de la imagen) habiend
 # frena un instante -> gira 90 grados a la izquierda sobre su eje -> sigue el carril nuevo.
 # El tag 6 solo lo hace si la orden es ir a descarga 3 o 4 (TAG13_IZQUIERDA_ESTACIONES). El 7 siempre.
 TAG_GIRO_PX = {6: 25, 7: 60}            # tamano (px) del tag al que EMPIEZA a contar el avance. Si el tag desaparece antes (sale de la imagen) habiendo llegado a la mitad de este tamano, cuenta igual  <-- CALIBRAR
-TAG_AVANCE_S = {6: 4.0, 7: 8.6}       # segundos de avance antes del giro
+TAG_AVANCE_S = {6: 5.0, 7: 8.6}       # segundos de avance antes del giro
 TAG_AVANCE_VEL = 35                     # velocidad (%) durante ese avance
 TAG_AVANCE_SEGUIR_CARRIL = (6,)         # tags que corrigen con el carril durante el avance
 TAG_PAUSA_S = 0.3                       # frena este tiempo entre el avance y el giro (que se asiente antes de girar)

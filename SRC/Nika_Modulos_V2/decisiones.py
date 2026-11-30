@@ -48,12 +48,11 @@ AVANCE_FARO_CM = getattr(_cfg, "ESTACION_AVANCE_FARO_CM", 2.0)
 AVANCE_FARO_VEL = getattr(_cfg, "ESTACION_AVANCE_FARO_VEL", APROX_AV_PULSO)
 AVANCE_FARO_MAX_S = 2.0
 ESTACION_ESPERA_REINTENTO_S = getattr(_cfg, "ESTACION_ESPERA_REINTENTO_S", 10.0)
-ESTACION_MAX_INTENTOS = 5
+ESTACION_MAX_INTENTOS = 9
 ESTACION_ESPERA_SALIDA_S = 10.0
 TAG6_LATERAL_S = 1.0
 TAG6_LATERAL_VEL = 30
 TAG6_GIRO_GRADOS = 80
-TAG6_EXTRA_GIRO_CARGADO = 5  # Puntos de mando adicionales con carga.
 import comunicacion
 from memoria import mem
 import movimiento
@@ -293,13 +292,6 @@ def _avance_tag6(info, ahora):
         mem.ultima_accion = "tag 6 fuera de vista: confirmo la pérdida"
     return True
 
-
-def _velocidad_giro(tag):
-    if tag == TAG_INDICACION and esta_cargado() is True:
-        return min(100, GIRO_VEL + TAG6_EXTRA_GIRO_CARGADO)
-    return GIRO_VEL
-
-
 def ejecutar_maniobra(info, ahora):
     """Ejecuta el avance, el desplazamiento del tag 6, la pausa y el giro."""
     tag = mem.tag_giro_activo
@@ -346,7 +338,7 @@ def ejecutar_maniobra(info, ahora):
         elif ahora - mem.t_fase >= TAG_GIRO_TIMEOUT_S:
             _abortar_maniobra("no complete el giro (ruedas: %s cm de %.0f)" % ("?" if girado is None else "%.0f" % girado, objetivo_cm))
         else:
-            movimiento.enviar_continuo(0, 0, -_velocidad_giro(tag), ahora)  # giro negativo = a la izquierda
+            movimiento.enviar_continuo(0, 0, -GIRO_VEL, ahora)  # giro negativo = a la izquierda
             grados = 0 if girado is None else int(90 * girado / GIRO_90_CM)
             mem.ultima_accion = "giro a la izquierda: ~%d de %d grados" % (grados, grados_objetivo)
     else:
@@ -461,6 +453,7 @@ def _entrar_en_estacion(ir):
     mem.intercambio_ir = None
     mem.estado_carga_desde = None
     mem.estacion_carga_detectada = False
+    mem.estacion_descarga_pendiente = False
     mem.estacion_intento = 1
     mem.faro_visto = True
     mem.estado = "ESTACION_IR"
@@ -639,7 +632,12 @@ def _actualizar_estado_carga():
 
 def _seguir_carga_estacion():
     cargado = _actualizar_estado_carga()
-    if mem.estado_carga_desde is not None:
+    if mem.meta in ESTACIONES_CARGA:
+        if cargado is True:
+            mem.estacion_carga_detectada = True
+    elif cargado is True:
+        mem.estacion_descarga_pendiente = True
+    elif cargado is False and mem.estacion_descarga_pendiente:
         mem.estacion_carga_detectada = True
     return cargado
 
