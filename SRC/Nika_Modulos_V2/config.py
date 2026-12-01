@@ -176,7 +176,7 @@ CURVA_FRAMES_ENTRAR = 3    # frames seguidos para entrar en modo curva
 CURVA_FRAMES_SALIR = 8     # frames seguidos de recta para salir del modo curva
 ABRIR_CURVA_PX = 35        # (ya no se usa directo: ver ABRIR_CURVA_DER_PX y ABRIR_CURVA_IZQ_PX) | cuanto se abre la curva hacia afuera (px). 0 = no se abre. Era 45 (se acercaba demasiado a la roja). En una curva a la IZQUIERDA 'afuera' es hacia la ROJA; en una a la derecha, hacia la azul
 CURVA_SALIDA_S = 0.65          # duracion de la salida desde que se endereza el tramo cercano
-CURVA_GIRO_SALIDA = 26         # mando minimo inicial de giro al salir (%)
+CURVA_GIRO_SALIDA = 29         # mando minimo inicial de giro al salir (%)
 CURVA_ESPERA_GIRO_S = 0.4       # v10.4 (era 1.0). Con el rumbo cercano ya activo la curva se detecta mas tarde, asi que casi no hace falta esperar. Si ahora gira MUY pronto: 0.6 | si gira tarde: 0.2
 CURVA_RAMPA_GIRO_S = 0.5        # tiempo para alcanzar el giro solicitado tras la espera
 CURVA_SESGO_ROJA_PX = -12    # empuje EXTRA hacia la linea roja en cualquier curva (px). Util si quieres ir pegado a la roja tambien en curvas a la derecha. Negativo = se aleja de la roja
@@ -264,7 +264,7 @@ TAG13_PERDIDA_RATIO = 0.5  # si el tag 13 desaparece (sale de la imagen) habiend
 # frena un instante -> gira 90 grados a la izquierda sobre su eje -> sigue el carril nuevo.
 # El tag 6 solo lo hace si la orden es ir a descarga 3 o 4 (TAG13_IZQUIERDA_ESTACIONES). El 7 siempre.
 TAG_GIRO_PX = {6: 25, 7: 60}            # tamano (px) del tag al que EMPIEZA a contar el avance. Si el tag desaparece antes (sale de la imagen) habiendo llegado a la mitad de este tamano, cuenta igual  <-- CALIBRAR
-TAG_AVANCE_S = {6: 5.0, 7: 8.6}       # segundos de avance antes del giro
+TAG_AVANCE_S = {6: 5, 7: 8.6}       # segundos de avance antes del giro
 TAG_AVANCE_VEL = 35                     # velocidad (%) durante ese avance
 TAG_AVANCE_SEGUIR_CARRIL = (6,)         # tags que corrigen con el carril durante el avance
 TAG_PAUSA_S = 0.3                       # frena este tiempo entre el avance y el giro (que se asiente antes de girar)
