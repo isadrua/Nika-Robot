@@ -176,7 +176,7 @@ CURVA_FRAMES_ENTRAR = 3    # frames seguidos para entrar en modo curva
 CURVA_FRAMES_SALIR = 8     # frames seguidos de recta para salir del modo curva
 ABRIR_CURVA_PX = 35        # (ya no se usa directo: ver ABRIR_CURVA_DER_PX y ABRIR_CURVA_IZQ_PX) | cuanto se abre la curva hacia afuera (px). 0 = no se abre. Era 45 (se acercaba demasiado a la roja). En una curva a la IZQUIERDA 'afuera' es hacia la ROJA; en una a la derecha, hacia la azul
 CURVA_SALIDA_S = 0.65          # duracion de la salida desde que se endereza el tramo cercano
-CURVA_GIRO_SALIDA = 23         # mando minimo inicial de giro al salir (%)
+CURVA_GIRO_SALIDA = 26         # mando minimo inicial de giro al salir (%)
 CURVA_ESPERA_GIRO_S = 0.4       # v10.4 (era 1.0). Con el rumbo cercano ya activo la curva se detecta mas tarde, asi que casi no hace falta esperar. Si ahora gira MUY pronto: 0.6 | si gira tarde: 0.2
 CURVA_RAMPA_GIRO_S = 0.5        # tiempo para alcanzar el giro solicitado tras la espera
 CURVA_SESGO_ROJA_PX = -12    # empuje EXTRA hacia la linea roja en cualquier curva (px). Util si quieres ir pegado a la roja tambien en curvas a la derecha. Negativo = se aleja de la roja
@@ -199,7 +199,7 @@ LATERAL_MAX = 40           # maximo desplazamiento lateral (%)
 GANANCIA_GIRO_RECTA = 0.30  # giro por pixel de curva cuando va en RECTA (rumbo menor que CURVA_ENTRAR_PX): el valor de siempre, para que centre bien
 ZONA_MUERTA_RUMBO_RECTA_PX = 12  # en recta, si la curva es menor que esto no gira (como antes). Dentro de una curva se usa ZONA_MUERTA_RUMBO_PX
 PUNTOS_GUIA = 3            # cuantos puntos guia (franjas validas MAS CERCANAS al robot) se promedian para el desvio del centro del carril
-GANANCIA_GIRO = 0.38       # % de giro por cada pixel de curva (rumbo). 0 = no sigue curvas girando
+GANANCIA_GIRO = 0.40       # % de giro por cada pixel de curva (rumbo). 0 = no sigue curvas girando
 GIRO_MAX = 50              # maximo giro (%)
 ZONA_MUERTA_PX = 20        # si el desvio es menor que esto, no corrige el desplazamiento
 ZONA_MUERTA_RUMBO_PX = 8  # si la curva es menor que esto, no gira
