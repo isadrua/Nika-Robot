@@ -1,21 +1,146 @@
-# Electrónica - Robot Nika
+# ⚡ Electrónica — Robot Nika
 
-Documentación eléctrica, esquemáticos, diseño de circuito impreso, asignación de pines y pruebas de validación del sistema electrónico del robot móvil autónomo **Nika**.
+<div align="center">
 
-## Estructura de la carpeta
+**Diseño, integración y validación del sistema electrónico de Nika-Robot**
 
-* **Bitácora de Desarrollo Electrónico.pdf**: Diario técnico completo con el inventario de componentes, tablas de asignación de pines (Raspberry Pi 5, ESP32 DevKit V1, drivers TB6612FNG y sensores), criterios de diseño y resultados de pruebas térmicas y de integración.
-* **PCB NIKA**: Archivos definitivos de la tarjeta de doble cara (Nika_schematic.pdf, editable de Fusion 360 Nika_Electronica_Editable.f3z y paquete Gerber de fabricación NIKA.zip).
-* **Diagrama Electrónico**: Diagramas de bloques y conexionado general del sistema.
-* **Fase 1 (Validación Electrónica)**: Evidencias en video de las pruebas iniciales de tracción y giro de los motorreductores.
+</div>
 
-## Especificaciones de calibración y operación
+---
 
-| Parámetro / Módulo | Valor / Configuración | Observación técnica |
-| :--- | :--- | :--- |
-| **Batería principal** | LiPo 2S (7,4 V, 5000 mAh) | Alojada en el compartimento inferior extraíble; alimenta los reguladores y la etapa de potencia de motores (VMOT en drivers). |
-| **Regulador XL4016E1 (Lógica principal)** | **5,0 V DC** (tolerancia máx. 0,02 V / hasta 5,02 V) | Regulador externo con disipación libre; alimenta Raspberry Pi 5, ESP32 DevKit V1 y etapa lógica (VCC) de los drivers TB6612FNG. |
-| **Regulador XL4005 (Lógica de encoders y habilitación)** | **3,3 V DC exactos** | Soldado directamente en la PCB; alimenta la parte lógica (VCC/GND) de los 4 encoders y los pines STBY de ambos drivers (la potencia de los motores proviene directamente de los drivers). |
-| **Sistema infrarrojo (KY-005 + Receptor IR)** | Resistencia serie de **220 Ω** en emisor; LED receptor negro directo | El emisor KY-005 incorpora una resistencia de 220 Ω para protección; el LED receptor infrarrojo va conectado de forma directa (sin resistencia externa) para garantizar la lectura correcta de tramas. |
-| **Interruptor general (POWER)** | Encendido general del sistema | Energiza todo el robot. **Protocolo de apagado:** apagar primero la Raspberry Pi 5 por software desde el computador antes de abrir el interruptor POWER. |
-| **Parada de emergencia (STOP)** | Botón de retención en línea de 3,3 V | Debe mantenerse **accionado (enclavado)** para habilitar el movimiento; al liberarlo o desaccionarlo, corta la salida del regulador de 3,3 V dejando sin alimentación los encoders y los pines STBY de los drivers. |
+## 📖 Descripción
+
+Esta carpeta contiene la documentación eléctrica, esquemáticos, asignación de pines, diseño de PCB y evidencias de validación del sistema electrónico del robot móvil autónomo **Nika**.
+
+---
+
+## 🗂️ Estructura
+
+```text
+Electrónica/
+├── 📘 Bitácora de Desarrollo Electrónico.pdf
+├── 🖼️ Diagrama Electrónico/
+│   ├── Diagrama electrónico1-Alimentación.drawio (1).png
+│   └── Diagrama electrónico1-Conexiones.drawio (1).png
+├── 🧪 Fase 1 (Validación Electrónica)/
+│   ├── Evidencia funcionamiento de motores (avance y retroceso).mp4
+│   └── Evidencia funcionamiento de motores (giros).mp4
+└── 🔌 PCB NIKA/
+    ├── Nika_schematic.pdf
+    ├── Nika_Electronica_Editable.f3z
+    ├── NIKA.zip
+    └── README.md
+```
+
+---
+
+## 🧩 Componentes principales
+
+- Raspberry Pi 5.
+- ESP32 DevKit V1.
+- Dos drivers TB6612FNG.
+- Cuatro encoders.
+- Sensores infrarrojos.
+- Cámara Raspberry Pi.
+- Interruptor general de alimentación.
+- Pulsador de parada de emergencia.
+- Reguladores de tensión XL4016E1 y XL4005.
+- Batería LiPo 2S.
+
+---
+
+## 📄 Contenido de la carpeta
+
+| Carpeta o archivo | Descripción |
+|---|---|
+| [**PCB NIKA/**](./PCB%20NIKA/) | Archivos editables, esquemático PDF y paquete Gerber de fabricación |
+| [**Diagrama Electrónico/**](./Diagrama%20Electrónico/) | Bloques de alimentación y conexión general del sistema |
+| [**Fase 1 (Validación Electrónica)**](./Fase%201%20(Validación%20Electrónica)/) | Evidencias de avance, retroceso y giros |
+| **Bitácora de Desarrollo Electrónico.pdf** | Inventario, pines, criterios de diseño y resultados de integración |
+
+---
+
+## 🔋 Alimentación y reguladores
+
+| Parámetro / módulo | Configuración | Observación técnica |
+|---|---|---|
+| **Batería principal** | LiPo 2S, 7,4 V, 5000 mAh | Alimenta los reguladores y la etapa de potencia de los motores mediante VMOT |
+| **XL4016E1 — lógica principal** | 5,0 V DC, hasta 5,02 V | Alimenta Raspberry Pi 5, ESP32 y la etapa lógica VCC de los drivers |
+| **XL4005 — encoders y habilitación** | 3,3 V DC | Alimenta los cuatro encoders y los pines STBY de ambos drivers |
+
+---
+
+## 🛑 Encendido y parada
+
+### Interruptor general — POWER
+
+El interruptor energiza todo el sistema.
+
+**Antes de desconectar la alimentación:**
+
+1. Apagar la Raspberry Pi por software desde el computador.
+2. Esperar a que termine el apagado.
+3. Abrir el interruptor **POWER**.
+
+### Parada de emergencia — STOP
+
+El botón de retención debe mantenerse **accionado** para habilitar el movimiento.
+
+Al liberarlo:
+
+- Se corta la salida de 3,3 V.
+- Los encoders quedan sin alimentación.
+- Los pines STBY de los drivers quedan deshabilitados.
+
+---
+
+## 📡 Sistema infrarrojo
+
+| Componente | Configuración |
+|---|---|
+| Emisor KY-005 | Resistencia serie de **220 Ω** |
+| LED receptor infrarrojo | Conexión directa, sin resistencia externa |
+
+Esta configuración permite proteger el emisor y garantizar la lectura correcta de las tramas infrarrojas.
+
+---
+
+## 🧪 Validación electrónica
+
+Las pruebas iniciales incluyen:
+
+- Funcionamiento de motores hacia adelante.
+- Funcionamiento de motores hacia atrás.
+- Giros a izquierda y derecha.
+- Comprobación de alimentación y habilitación.
+- Integración con Raspberry Pi y ESP32.
+- Revisión térmica y de estabilidad.
+
+---
+
+## 🛠️ Uso de los archivos
+
+- Abrir los diagramas `.png` para consultar rápidamente las conexiones.
+- Consultar `Nika_schematic.pdf` para revisar el esquemático.
+- Usar `Nika_Electronica_Editable.f3z` para modificar el diseño en Autodesk Fusion.
+- Utilizar `NIKA.zip` como paquete de fabricación para la PCB.
+- Revisar la bitácora antes de realizar cambios en pines o fuentes.
+
+---
+
+## ⚠️ Recomendaciones
+
+- Verificar polaridad antes de conectar la batería.
+- No energizar los motores sin revisar la salida de los reguladores.
+- Confirmar tensión y tierra común entre todos los módulos.
+- Mantener habilitada la parada de emergencia durante pruebas.
+- Apagar primero la Raspberry Pi y luego desconectar la alimentación general.
+- Documentar cualquier modificación de cables, pines o componentes.
+
+---
+
+<div align="center">
+
+**Nika-Robot · Área Electrónica**
+
+</div>
