@@ -1,3 +1,102 @@
-# Carpeta de repositorios mecanicos
+# Mecánica — Nika-Robot
 
-En esta carpeta van los STLs, Archivos CAD, etc...
+<div align="center">
+
+**Diseño, fabricación y evolución del chasis del robot Nika**
+
+</div>
+
+---
+
+## Contenido
+
+Esta carpeta reúne los recursos mecánicos utilizados para diseñar, fabricar y ensamblar el robot:
+
+- **Archivos CAD** del diseño completo.
+- **Archivos STEP** para edición e intercambio entre plataformas.
+- **Modelos STL** preparados para impresión 3D.
+- **Bocetos y planos** en PDF.
+- **Versiones inicial y definitiva** del chasis.
+
+---
+
+## Estructura
+
+```text
+Mecánica/
+├── Bocetos/
+│   └── Chasis Nika (drawing).pdf
+├── Diseño Nika/
+│   ├── Diseño Nika (con paredes desplegables).step
+│   └── Nika design.f3z
+└── STL/
+    ├── STL diseño inicial/
+    └── STL diseño definitivo/
+```
+
+---
+
+## Diseño principal
+
+Dentro de **`Diseño Nika/`** se encuentran los archivos de referencia del ensamble completo:
+
+| Archivo | Uso |
+|---|---|
+| `Diseño Nika (con paredes desplegables).step` | Modelo tridimensional interoperable del diseño completo |
+| `Nika design.f3z` | Archivo editable creado en Autodesk Fusion |
+
+> Se recomienda utilizar el diseño STEP para visualizar el modelo en diferentes programas CAD o para importarlo en otro entorno de diseño.
+
+---
+
+## Modelos para impresión 3D
+
+Los archivos STL están organizados en dos etapas:
+
+### STL definitivos
+
+La carpeta **`STL/STL diseño definitivo/`** contiene las piezas finales del chasis y sus soportes. Incluye componentes estructurales y soportes para la batería, cámara, placa electrónica, Raspberry Pi, regulador, motores y ruedas.
+
+### STL iniciales
+
+La carpeta **`STL/STL diseño inicial/`** conserva los prototipos y primeras piezas utilizadas durante la validación temprana del diseño.
+
+Cada archivo STL representa una pieza individual. Antes de imprimir:
+
+1. Abrir el archivo en el laminador de preferencia.
+2. Verificar orientación, escala y soportes.
+3. Confirmar el tamaño del nozzle y la altura de capa.
+4. Ajustar el relleno según la carga y función de la pieza.
+
+---
+
+## Bocetos
+
+El PDF ubicado en **`Bocetos/`** contiene el boceto general del chasis y sirve como referencia rápida para comprobar proporciones y distribución de componentes.
+
+---
+
+## Recomendaciones de fabricación
+
+- Utilizar configuraciones de impresión apropiadas para piezas estructurales y componentes sometidos a cargas.
+- Revisar el ajuste de acoples, soportes y orificios antes de imprimir piezas completas.
+- Mantener el mismo sistema de unidades y verificar la escala al importar archivos STEP o STL.
+- Comparar piezas nuevas con la versión definitiva antes de reemplazar componentes utilizados en el ensamble.
+- Conservar los archivos originales sin modificar y exportar versiones nuevas con nombres descriptivos.
+
+---
+
+## Convenciones de archivos
+
+- `.step`: ensamble o modelo tridimensional para intercambio y edición.
+- `.f3z`: proyecto editable de Autodesk Fusion.
+- `.stl`: geometría preparada para impresión 3D.
+- `.pdf`: planos, bocetos y documentación visual.
+
+---
+
+<div align="center">
+
+**Nika-Robot · Área Mecánica**
+
+</div>
