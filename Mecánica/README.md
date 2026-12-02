@@ -29,7 +29,7 @@ Mecánica/
 │   ├── BOM (with magnetic body).pdf
 │   └── BOM (without magnetic body).pdf
 ├── 🧩 Diseño Nika/
-│   ├── Diseño Nika.step
+│   ├── Nika design.step
 │   └── Nika design.f3z
 └── 🖨️ STL/
     ├── STL diseño inicial/
@@ -44,7 +44,7 @@ Dentro de **`Diseño Nika/`** se encuentran los archivos de referencia del ensam
 
 | Archivo | Uso |
 |---|---|
-| `Diseño Nika.step` | Modelo tridimensional interoperable del diseño completo |
+| `Nika design.step` | Modelo tridimensional interoperable del diseño completo |
 | `Nika design.f3z` | Archivo editable creado en Autodesk Fusion |
 
 > Se recomienda utilizar el diseño STEP para visualizar el modelo en diferentes programas CAD o para importarlo en otro entorno de diseño.
