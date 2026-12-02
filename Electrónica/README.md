@@ -4,7 +4,7 @@ Documentación eléctrica, esquemáticos, diseño de circuito impreso, asignaci�
 
 ## Estructura de la carpeta
 
-* **Bitácora de Desarrollo Electrónico — Proyecto NIKA.pdf**: Diario técnico completo con el inventario de componentes, tablas de asignación de pines (Raspberry Pi 5, ESP32 DevKit V1, drivers TB6612FNG y sensores), criterios de diseño y resultados de pruebas térmicas y de integración.
+* **Bitácora de Desarrollo Electrónico.pdf**: Diario técnico completo con el inventario de componentes, tablas de asignación de pines (Raspberry Pi 5, ESP32 DevKit V1, drivers TB6612FNG y sensores), criterios de diseño y resultados de pruebas térmicas y de integración.
 * **PCB NIKA**: Archivos definitivos de la tarjeta de doble cara (Nika_schematic.pdf, editable de Fusion 360 Nika_Electronica_Editable.f3z y paquete Gerber de fabricación NIKA.zip).
 * **Diagrama Electrónico**: Diagramas de bloques y conexionado general del sistema.
 * **Fase 1 (Validación Electrónica)**: Evidencias en video de las pruebas iniciales de tracción y giro de los motorreductores.
