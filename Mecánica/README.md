@@ -25,7 +25,9 @@ Esta carpeta reúne los recursos mecánicos utilizados para diseñar, fabricar y
 ```text
 Mecánica/
 ├── 📐 Bocetos/
-│   └── Chasis Nika (drawing).pdf
+│   ├── Chasis Nika (drawing).pdf
+│   ├── BOM (with magnetic body).pdf
+│   └── BOM (without magnetic body).pdf
 ├── 🧩 Diseño Nika/
 │   ├── Diseño Nika (con paredes desplegables).step
 │   └── Nika design.f3z
@@ -72,7 +74,13 @@ Cada archivo STL representa una pieza individual. Antes de imprimir:
 
 ## ✏️ Bocetos
 
-El PDF ubicado en **`Bocetos/`** contiene el boceto general del chasis y sirve como referencia rápida para comprobar proporciones y distribución de componentes.
+La carpeta **`Bocetos/`** contiene los documentos de referencia del diseño mecánico:
+
+| Archivo | Uso |
+|---|---|
+| `Chasis Nika (drawing).pdf` | Boceto general del chasis y distribución de componentes |
+| `BOM (with magnetic body).pdf` | Lista de materiales del diseño con cuerpo magnético |
+| `BOM (without magnetic body).pdf` | Lista de materiales del diseño sin cuerpo magnético |
 
 ---
 
