@@ -1,4 +1,4 @@
-# Mecánica — Nika-Robot
+# 🤖 Mecánica — Nika-Robot
 
 <div align="center">
 
@@ -8,7 +8,7 @@
 
 ---
 
-## Contenido
+## 📦 Contenido
 
 Esta carpeta reúne los recursos mecánicos utilizados para diseñar, fabricar y ensamblar el robot:
 
@@ -20,23 +20,23 @@ Esta carpeta reúne los recursos mecánicos utilizados para diseñar, fabricar y
 
 ---
 
-## Estructura
+## 🗂️ Estructura
 
 ```text
 Mecánica/
-├── Bocetos/
+├── 📐 Bocetos/
 │   └── Chasis Nika (drawing).pdf
-├── Diseño Nika/
+├── 🧩 Diseño Nika/
 │   ├── Diseño Nika (con paredes desplegables).step
 │   └── Nika design.f3z
-└── STL/
+└── 🖨️ STL/
     ├── STL diseño inicial/
     └── STL diseño definitivo/
 ```
 
 ---
 
-## Diseño principal
+## 🧩 Diseño principal
 
 Dentro de **`Diseño Nika/`** se encuentran los archivos de referencia del ensamble completo:
 
@@ -49,7 +49,7 @@ Dentro de **`Diseño Nika/`** se encuentran los archivos de referencia del ensam
 
 ---
 
-## Modelos para impresión 3D
+## 🖨️ Modelos para impresión 3D
 
 Los archivos STL están organizados en dos etapas:
 
@@ -70,13 +70,13 @@ Cada archivo STL representa una pieza individual. Antes de imprimir:
 
 ---
 
-## Bocetos
+## ✏️ Bocetos
 
 El PDF ubicado en **`Bocetos/`** contiene el boceto general del chasis y sirve como referencia rápida para comprobar proporciones y distribución de componentes.
 
 ---
 
-## Recomendaciones de fabricación
+## 🛠️ Recomendaciones de fabricación
 
 - Utilizar configuraciones de impresión apropiadas para piezas estructurales y componentes sometidos a cargas.
 - Revisar el ajuste de acoples, soportes y orificios antes de imprimir piezas completas.
@@ -86,7 +86,7 @@ El PDF ubicado en **`Bocetos/`** contiene el boceto general del chasis y sirve c
 
 ---
 
-## Convenciones de archivos
+## 📄 Convenciones de archivos
 
 - `.step`: ensamble o modelo tridimensional para intercambio y edición.
 - `.f3z`: proyecto editable de Autodesk Fusion.
