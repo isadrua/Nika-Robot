@@ -16,14 +16,55 @@ El sistema combina visión por computadora, seguimiento de carril, detección de
 
 ---
 
-## 🚀 Versión principal
+## 📥 Instalación antes del primer arranque
 
-La implementación vigente se encuentra en **`Nika_Modulos_V2/`**.
+### 1. Descargar y ubicar el proyecto
 
-Para iniciar el robot desde la Raspberry Pi:
+En GitHub, abra el repositorio [Nika-Robot](https://github.com/isadrua/Nika-Robot), seleccione **Code → Download ZIP** y extraiga el archivo. En la Raspberry Pi, coloque la carpeta extraída en `~/Documents/Integrador` y asegúrese de que se llame `Nika-Robot`.
+
+La carpeta debe quedar con esta estructura, sin una segunda carpeta `Nika-Robot` anidada:
+
+```text
+~/Documents/Integrador/Nika-Robot/
+├── SRC/
+├── Mecánica/
+├── Electrónica/
+└── ...
+```
+
+### 2. Identificar el programa de la Raspberry Pi
+
+La carpeta de ejecución utilizada en NIKA es:
+
+```text
+~/Documents/Integrador/Nika-Robot/SRC/Nika_Modulos_V2
+```
+
+Mantenga juntos `main.py`, los demás módulos Python (`.py`) y `pagina.html`. `main.py` inicia el control del vehículo; los módulos atienden la cámara, la navegación, los sensores y la comunicación con la ESP32; `pagina.html` contiene la interfaz web. Si la distribución descargada tiene otra estructura, localice la carpeta que contiene `main.py` y `pagina.html` y úsela como directorio de ejecución.
+
+### 3. Identificar y cargar el programa de la ESP32
+
+En el computador de programación, abra una copia del proyecto y busque el archivo `Nika_Control_V3.ino` dentro de la carpeta extraída:
+
+```text
+SRC/Codigos_ESP32/Nika_Control_ESP32_V3/Nika_Control_V3.ino
+```
+
+Este programa controla los motores y lee los encoders. Para programar una ESP32 nueva:
+
+1. Abra `Nika_Control_V3.ino` en el IDE de Arduino. Si el IDE solicita crear la carpeta `Nika_Control_V3` para el sketch, acepte.
+2. Conecte la ESP32 por USB.
+3. Seleccione la placa **ESP32 DevKit V1** y el puerto correspondiente.
+4. Pulse **Subir**.
+
+Una vez cargado, el programa permanece en la placa para los siguientes arranques.
+
+## 🚀 Iniciar el software
+
+La implementación vigente de la Raspberry Pi se encuentra en `SRC/Nika_Modulos_V2/`. Desde una terminal de la Raspberry Pi, ejecute:
 
 ```bash
-cd SRC/Nika_Modulos_V2
+cd ~/Documents/Integrador/Nika-Robot/SRC/Nika_Modulos_V2
 python3 main.py
 ```
 
