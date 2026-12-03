@@ -1,3 +1,18 @@
+Licencias de Nika-Robot
+
+El proyecto utiliza distintas licencias según el área:
+
+- SRC/: MIT (texto completo a continuación).
+- Mecánica/ y Electrónica/: CERN-OHL-S-2.0 y CC-BY-4.0.
+- Documentación/: CC-BY-4.0.
+
+Los textos oficiales de las licencias están disponibles en:
+
+- CERN-OHL-S-2.0: https://spdx.org/licenses/CERN-OHL-S-2.0.html
+- CC-BY-4.0: https://creativecommons.org/licenses/by/4.0/legalcode
+
+Texto de la licencia MIT (aplicable a SRC/)
+
 MIT License
 
 Copyright (c) 2026 Isabella Delgado Rúa

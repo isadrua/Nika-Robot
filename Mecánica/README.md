@@ -15,7 +15,7 @@ Esta carpeta reúne los recursos mecánicos utilizados para diseñar, fabricar y
 - **Archivos CAD** del diseño completo.
 - **Archivos STEP** para edición e intercambio entre plataformas.
 - **Modelos STL** preparados para impresión 3D.
-- **Bocetos y planos** en PDF.
+- **Bocetos y planos** en PDF y DXF.
 - **Versiones inicial y definitiva** del chasis.
 
 ---
@@ -27,13 +27,15 @@ Mecánica/
 ├── 📐 Bocetos/
 │   ├── Chasis Nika (drawing).pdf
 │   ├── BOM (with magnetic body).pdf
-│   └── BOM (without magnetic body).pdf
+│   ├── BOM (without magnetic body).pdf
+│   └── Main base.dxf
 ├── 🧩 Diseño Nika/
 │   ├── Nika design.step
 │   └── Nika design.f3z
 └── 🖨️ STL/
     ├── STL diseño inicial/
     └── STL diseño definitivo/
+        └── Main base.dxf
 ```
 
 ---
@@ -81,6 +83,7 @@ La carpeta **`Bocetos/`** contiene los documentos de referencia del diseño mec�
 | `Chasis Nika (drawing).pdf` | Boceto general del chasis y distribución de componentes |
 | `BOM (with magnetic body).pdf` | Lista de materiales del diseño con cuerpo magnético |
 | `BOM (without magnetic body).pdf` | Lista de materiales del diseño sin cuerpo magnético |
+| `Main base.dxf` | Archivo CAD de la base principal |
 
 ---
 
@@ -98,8 +101,15 @@ La carpeta **`Bocetos/`** contiene los documentos de referencia del diseño mec�
 
 - `.step`: ensamble o modelo tridimensional para intercambio y edición.
 - `.f3z`: proyecto editable de Autodesk Fusion.
+- `.dxf`: dibujo CAD intercambiable de piezas.
 - `.stl`: geometría preparada para impresión 3D.
 - `.pdf`: planos, bocetos y documentación visual.
+
+---
+
+## 📜 Licencia
+
+Los archivos de esta área se distribuyen bajo CERN-OHL-S-2.0 y CC-BY-4.0. Consulte el archivo [LICENSE](../LICENSE) para los alcances y los enlaces a los textos oficiales.
 
 ---
 

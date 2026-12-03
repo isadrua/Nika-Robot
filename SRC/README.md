@@ -94,16 +94,41 @@ SRC/
 │   ├── movimiento.py
 │   ├── comunicacion.py
 │   ├── estaciones_ir.py
+│   ├── lectura_ir.py
+│   ├── lectura_ir_V12.py
 │   ├── sensores.py
 │   ├── memoria.py
 │   ├── transmision.py
 │   ├── servidor_web.py
 │   ├── pagina.html
 │   ├── panel_ir.py
-│   └── registro.py
+│   ├── registro.py
+│   ├── registro_curvas.csv
+│   ├── prueba_ir.py
+│   └── Prueba_faro1.py
 ├── 🔧 Nika_Modulos/
+│   ├── Infrarrojos.py
+│   ├── camara.py
+│   ├── comunicacion.py
+│   ├── config.py
+│   ├── decisiones.py
+│   ├── estaciones_ir.py
+│   ├── main.py
+│   ├── memoria.py
+│   ├── movimiento.py
+│   ├── pagina.html
+│   ├── sensores.py
+│   ├── servidor_web.py
+│   ├── transmision.py
+│   ├── vision.py
+│   ├── vision_carril.py
+│   ├── vision_obstaculos.py
+│   └── vision_tags.py
 ├── 🔌 Codigos_ESP32/
+│   ├── Nika_Control_ESP32_V2/Nika_Control_V2.ino
+│   └── Nika_Control_ESP32_V3/Nika_Control_V3.ino
 ├── 🧪 Pruebas/
+│   └── Nika_Control_I2C/Nika_Control_I2C.ino
 └── 📦 Obsoletos/
 ```
 
@@ -282,6 +307,12 @@ Versiones antiguas conservadas únicamente como referencia o respaldo histórico
 - libcamera.
 - GPIO Zero.
 - smbus.
+
+---
+
+## 📜 Licencia
+
+El software de esta carpeta se distribuye bajo la [Licencia MIT](../LICENSE).
 
 ---
 

@@ -20,8 +20,8 @@ Esta carpeta contiene la documentación eléctrica, esquemáticos, asignación d
 Electrónica/
 ├── 📘 Bitácora de Desarrollo Electrónico.pdf
 ├── 🖼️ Diagrama Electrónico/
-│   ├── Diagrama electrónico1-Alimentación.drawio (1).png
-│   └── Diagrama electrónico1-Conexiones.drawio (1).png
+│   ├── Connections.png
+│   └── Power.png
 ├── 🧪 Fase 1 (Validación Electrónica)/
 │   ├── Evidencia funcionamiento de motores (avance y retroceso).mp4
 │   └── Evidencia funcionamiento de motores (giros).mp4
@@ -54,7 +54,7 @@ Electrónica/
 | Carpeta o archivo | Descripción |
 |---|---|
 | [**PCB NIKA/**](./PCB%20NIKA/) | Archivos editables, esquemático PDF y paquete Gerber de fabricación |
-| [**Diagrama Electrónico/**](./Diagrama%20Electrónico/) | Bloques de alimentación y conexión general del sistema |
+| [**Diagrama Electrónico/**](./Diagrama%20Electrónico/) | Diagramas de alimentación (`Power.png`) y conexiones (`Connections.png`) |
 | [**Fase 1 (Validación Electrónica)**](./Fase%201%20(Validación%20Electrónica)/) | Evidencias de avance, retroceso y giros |
 | **Bitácora de Desarrollo Electrónico.pdf** | Inventario, pines, criterios de diseño y resultados de integración |
 
@@ -120,7 +120,7 @@ Las pruebas iniciales incluyen:
 
 ## 🛠️ Uso de los archivos
 
-- Abrir los diagramas `.png` para consultar rápidamente las conexiones.
+- Abrir `Power.png` y `Connections.png` para consultar la alimentación y las conexiones del sistema.
 - Consultar `Nika_schematic.pdf` para revisar el esquemático.
 - Usar `Nika_Electronica_Editable.f3z` para modificar el diseño en Autodesk Fusion.
 - Utilizar `NIKA.zip` como paquete de fabricación para la PCB.
@@ -136,6 +136,12 @@ Las pruebas iniciales incluyen:
 - Mantener habilitada la parada de emergencia durante pruebas.
 - Apagar primero la Raspberry Pi y luego desconectar la alimentación general.
 - Documentar cualquier modificación de cables, pines o componentes.
+
+---
+
+## 📜 Licencia
+
+Los archivos de esta área se distribuyen bajo CERN-OHL-S-2.0 y CC-BY-4.0. Consulte el archivo [LICENSE](../LICENSE) para los alcances y los enlaces a los textos oficiales.
 
 ---
 

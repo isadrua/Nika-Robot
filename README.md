@@ -10,7 +10,7 @@
 ![OpenCV](https://img.shields.io/badge/OpenCV-5C3EE8?style=for-the-badge&logo=opencv&logoColor=white)
 ![Raspberry Pi](https://img.shields.io/badge/Raspberry%20Pi-A22846?style=for-the-badge&logo=raspberrypi&logoColor=white)
 ![ESP32](https://img.shields.io/badge/ESP32-E7352C?style=for-the-badge&logo=espressif&logoColor=white)
-![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)
+![Licencias](https://img.shields.io/badge/Licencias-MIT%20%7C%20CC--BY--4.0%20%7C%20CERN--OHL--S--2.0-blue?style=for-the-badge)
 
 </div>
 
@@ -85,12 +85,12 @@ Nika-Robot/
 
 ## ⚙️ Ejecución del sistema principal
 
-El programa principal se encuentra en [SRC/main.py](./SRC/main.py).
+El programa principal se encuentra en [SRC/Nika_Modulos_V2/main.py](./SRC/Nika_Modulos_V2/main.py).
 
-Desde la Raspberry Pi, ingresar a la carpeta `SRC` y ejecutar:
+Desde la carpeta del proyecto en la Raspberry Pi, ingresar a la carpeta de la versión principal y ejecutar:
 
 ```bash
-cd SRC
+cd SRC/Nika_Modulos_V2
 python3 main.py
 ```
 
@@ -100,7 +100,7 @@ Después, abrir desde un navegador:
 http://IP_DE_LA_RASPBERRY:8000
 ```
 
-> Los ajustes principales de cámara, navegación, velocidad, visión y comunicación pueden configurarse en [SRC/config.py](./SRC/config.py).
+> Los ajustes principales de cámara, navegación, velocidad, visión y comunicación pueden configurarse en [SRC/Nika_Modulos_V2/config.py](./SRC/Nika_Modulos_V2/config.py).
 
 ---
 
@@ -133,15 +133,25 @@ Las distintas carpetas contienen archivos editables y finales asociados a las fa
 
 ## 👥 Equipo de trabajo
 
-- **Alejandra Corrales Sanchez**
-- **Isabella Delgado Rúa**
-- **Juan José Ospina Otálvaro**
+| Integrante | Rol |
+|---|---|
+| **Isabella Delgado Rúa** | Mecánica y documentación |
+| **Alejandra Corrales Sanchez** | Electrónica |
+| **Juan José Ospina Otálvaro** | Programación y líder de equipo |
 
 ---
 
 ## 📜 Licencia
 
-Este proyecto se distribuye bajo la [Licencia MIT](./LICENSE).
+El proyecto utiliza licencias según el área:
+
+| Área | Licencia |
+|---|---|
+| [**SRC/**](./SRC/) | [MIT](./LICENSE) |
+| [**Mecánica/**](./Mecánica/) y [**Electrónica/**](./Electrónica/) | CERN-OHL-S-2.0 y CC-BY-4.0 |
+| [**Documentación/**](./Documentación/) | CC-BY-4.0 |
+
+El archivo [LICENSE](./LICENSE) describe estos alcances y contiene el texto MIT. Los textos oficiales de CERN-OHL-S-2.0 y CC-BY-4.0 están enlazados allí.
 
 ---
 
